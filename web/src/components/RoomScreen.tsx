@@ -46,8 +46,11 @@ interface RoomScreenProps {
   unopenedGifts: GiftBox[];
   serverTime: number;
   notifEnabled: boolean;
+  quietHours: boolean;
   muted: boolean;
   onToggleNotif: () => void;
+  onToggleQuietHours: () => void;
+  onTestNotification: () => Promise<void>;
   onToggleMute: () => void;
   onLogout: () => void;
   onAction: (action: string, score?: number) => Promise<void>;
@@ -71,8 +74,11 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   unopenedGifts,
   serverTime,
   notifEnabled,
+  quietHours,
   muted,
   onToggleNotif,
+  onToggleQuietHours,
+  onTestNotification,
   onToggleMute,
   onLogout,
   onAction,
@@ -90,6 +96,8 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   const [showAlbum, setShowAlbum] = useState(false);
   const [showCheckin, setShowCheckin] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [showNotifMenu, setShowNotifMenu] = useState(false);
+  const [testingNotif, setTestingNotif] = useState(false);
   const [openedGiftResult, setOpenedGiftResult] = useState<{ sender: string; item: string; msg: string } | null>(null);
   const [peekingBox, setPeekingBox] = useState(false);
   const [randomMoment, setRandomMoment] = useState<string | null>(null);
@@ -318,9 +326,9 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             type="button"
             onClick={() => {
               playButtonBeep();
-              onToggleNotif();
+              setShowNotifMenu((prev) => !prev);
             }}
-            title="推送通知開關"
+            title="通知設定選單"
             className="px-1.5 py-0.5 rounded border border-[#203018] bg-[#d9e4be]"
           >
             {notifEnabled ? '🔔' : '🔕'}
@@ -736,6 +744,106 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           customText={thiefEvent ? `${thiefEvent.visitor_nickname} 偷食雪櫃肉泥！` : undefined}
           onClose={() => setShowShare(false)}
         />
+      )}
+
+      {/* Notification Settings Modal */}
+      {showNotifMenu && (
+        <div className="absolute inset-0 z-40 bg-[#c7d3a8] p-2.5 flex flex-col justify-between">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between border-b-2 border-[#203018] pb-1.5">
+              <span className="text-xs font-black">🔔 手機通知設定</span>
+              <button
+                type="button"
+                onClick={() => {
+                  playButtonBeep();
+                  setShowNotifMenu(false);
+                }}
+                className="px-2 py-0.5 rounded bg-[#203018] text-[#c7d3a8] text-[10px] font-black"
+              >
+                關閉
+              </button>
+            </div>
+
+            <div className="bg-[#d9e4be] border-2 border-[#203018] rounded p-2 flex items-center justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[11px] font-black">
+                  {notifEnabled ? '🔔 手機護理推送提醒' : '🔕 手機護理推送提醒'}
+                </span>
+                <span className="text-[9px] font-bold text-[#445a34]">
+                  肚餓、貓砂盆有便便或做完功課時主動提醒
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playButtonBeep();
+                  onToggleNotif();
+                }}
+                className={`px-2.5 py-1 rounded border border-[#203018] text-[10px] font-black whitespace-nowrap ${
+                  notifEnabled ? 'bg-[#3f7a44] text-white' : 'bg-[#b5c493] text-[#203018]'
+                }`}
+              >
+                {notifEnabled ? '已開啟' : '已關閉'}
+              </button>
+            </div>
+
+            <div className="bg-[#d9e4be] border-2 border-[#203018] rounded p-2 flex items-center justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[11px] font-black">
+                  🌙 夜間勿擾（00:00–08:00 貓咪訓覺）
+                </span>
+                <span className="text-[9px] font-bold text-[#445a34]">
+                  凌晨提醒會自動順延至朝早 08:00–08:02 錯開送出
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playButtonBeep();
+                  onToggleQuietHours();
+                }}
+                className={`px-2.5 py-1 rounded border border-[#203018] text-[10px] font-black whitespace-nowrap ${
+                  quietHours ? 'bg-[#3f7a44] text-white' : 'bg-[#b5c493] text-[#203018]'
+                }`}
+              >
+                {quietHours ? '開啟' : '關閉'}
+              </button>
+            </div>
+
+            <div className="bg-[#d9e4be] border-2 border-[#203018] rounded p-2 flex flex-col gap-1.5">
+              <button
+                type="button"
+                disabled={testingNotif}
+                onClick={async () => {
+                  playButtonBeep();
+                  setTestingNotif(true);
+                  try {
+                    await onTestNotification();
+                  } finally {
+                    setTestingNotif(false);
+                  }
+                }}
+                className="w-full py-1.5 rounded border-2 border-[#203018] bg-[#e06d53] text-white text-[11px] font-black active:translate-y-0.5 disabled:opacity-60"
+              >
+                {testingNotif ? '排程中...' : '⏱️ 測試 5 秒後彈出通知'}
+              </button>
+              <span className="text-[9px] font-bold text-[#445a34] text-center">
+                不受夜間勿擾限制，方便打包 APK 後即場測試橫幅與提示聲
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
+              setShowNotifMenu(false);
+            }}
+            className="w-full py-1.5 rounded bg-[#203018] text-[#c7d3a8] text-xs font-black"
+          >
+            完成設定
+          </button>
+        </div>
       )}
     </div>
   );

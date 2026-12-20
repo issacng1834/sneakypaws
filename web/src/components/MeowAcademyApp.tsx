@@ -1,15 +1,18 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSyncPolling } from '@/hooks/useSyncPolling';
 import { saveAccountToDevice } from '@/lib/accountStorage';
 import { api, isCloudMode } from '@/lib/api';
 import {
   isNotificationsEnabled,
+  isQuietHoursEnabled,
   requestNotificationPermission,
-  scheduleCareNotifications,
+  scheduleTestNotification,
   setNotificationsEnabled,
-} from '@/lib/notificationHelper';
+  setQuietHoursEnabled,
+  syncPetNotifications,
+} from '@/utils/notificationHelper';
 import { isMuted, playFail, playSuccess, setMuted } from '@/lib/sound';
 import type { BreedId, DailyHomework, GameStatePayload, NewspaperHeadline } from '@/lib/types';
 import { CentralPark } from './CentralPark';
@@ -32,6 +35,7 @@ export const MeowAcademyApp: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [muted, setMutedState] = useState(false);
   const [notifEnabled, setNotifState] = useState(true);
+  const [quietHours, setQuietHoursState] = useState(true);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [helpCode, setHelpCode] = useState<string | null>(null);
   const [isSystemLocked, setIsSystemLocked] = useState(false);
@@ -39,10 +43,18 @@ export const MeowAcademyApp: React.FC = () => {
   const [adminPassword, setAdminPassword] = useState('');
   const [adminError, setAdminError] = useState<string | null>(null);
   const [newspaperHeadlines, setNewspaperHeadlines] = useState<NewspaperHeadline[] | null>(null);
+  const lastNotifSigRef = useRef<string>('');
+
+  const triggerNotificationSync = useCallback((state: GameStatePayload | null) => {
+    if (!state) return;
+    const activeHw = state.homeworks?.find((h) => h.status === 'in_progress') ?? null;
+    void syncPetNotifications(state.cat, activeHw, state.serverTime);
+  }, []);
 
   useEffect(() => {
     setMutedState(isMuted());
     setNotifState(isNotificationsEnabled());
+    setQuietHoursState(isQuietHoursEnabled());
 
     const params = new URLSearchParams(window.location.search);
     const inv = params.get('invite');
@@ -90,7 +102,7 @@ export const MeowAcademyApp: React.FC = () => {
       window.localStorage.setItem(SESSION_KEY, JSON.stringify({ nickname, academyId }));
       saveAccountToDevice(nickname, academyId);
       setGameState(state);
-      void scheduleCareNotifications(state.cat, state.homeworks, state.serverTime);
+      triggerNotificationSync(state);
     } catch (e) {
       if ((e as { isLocked?: boolean }).isLocked) {
         setIsSystemLocked(true);
@@ -109,7 +121,7 @@ export const MeowAcademyApp: React.FC = () => {
     try {
       const state = await api.adopt(gameState.player.academy_id, breed, variant, catName);
       setGameState(state);
-      void scheduleCareNotifications(state.cat, state.homeworks, state.serverTime);
+      triggerNotificationSync(state);
     } catch (e) {
       setError(e instanceof Error ? e.message : '領養失敗');
     } finally {
@@ -122,6 +134,14 @@ export const MeowAcademyApp: React.FC = () => {
     try {
       const next = await api.getState(gameState.player.academy_id);
       setGameState(next);
+      const activeHw = next.homeworks?.find((h) => h.status === 'in_progress') ?? null;
+      const sig = next.cat
+        ? `${next.cat.stage}:${Math.round(next.cat.hunger)}:${next.cat.poop_count}:${next.cat.last_poop_at}:${activeHw?.id ?? 'none'}:${activeHw?.ends_at ?? 0}`
+        : 'no_cat';
+      if (sig !== lastNotifSigRef.current) {
+        lastNotifSigRef.current = sig;
+        triggerNotificationSync(next);
+      }
       if (next.showOfflineNewspaper) {
         void openNewspaper(gameState.player.academy_id);
       }
@@ -139,16 +159,25 @@ export const MeowAcademyApp: React.FC = () => {
     onSync: refreshState,
   });
 
-  // Reschedule local notifications when leaving the app
+  // Reschedule local notifications when leaving the app / hiding screen
   useEffect(() => {
     const onPageHide = () => {
       if (gameState?.cat) {
-        void scheduleCareNotifications(gameState.cat, gameState.homeworks, gameState.serverTime);
+        triggerNotificationSync(gameState);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && gameState?.cat) {
+        triggerNotificationSync(gameState);
       }
     };
     window.addEventListener('pagehide', onPageHide);
-    return () => window.removeEventListener('pagehide', onPageHide);
-  }, [gameState]);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [gameState, triggerNotificationSync]);
 
   const handleAction = async (action: string, score?: number) => {
     if (!gameState) return;
@@ -156,7 +185,7 @@ export const MeowAcademyApp: React.FC = () => {
       const next = await api.catAction(gameState.player.academy_id, action, score);
       setGameState(next);
       if (next.toast) showToast(next.toast);
-      void scheduleCareNotifications(next.cat, next.homeworks, next.serverTime);
+      triggerNotificationSync(next);
     } catch (e) {
       showToast(e instanceof Error ? e.message : '操作失敗');
     }
@@ -168,7 +197,7 @@ export const MeowAcademyApp: React.FC = () => {
       const next = await api.startHomework(gameState.player.academy_id, homeworkId, equippedItem);
       setGameState(next);
       showToast('貓貓出門做功課啦！');
-      void scheduleCareNotifications(next.cat, next.homeworks, next.serverTime);
+      triggerNotificationSync(next);
     } catch (e) {
       showToast(e instanceof Error ? e.message : '派出失敗');
     }
@@ -179,6 +208,7 @@ export const MeowAcademyApp: React.FC = () => {
     try {
       const next = await api.claimHomework(gameState.player.academy_id, homeworkId);
       setGameState(next);
+      triggerNotificationSync(next);
       return next.claimedHomework;
     } catch (e) {
       showToast(e instanceof Error ? e.message : '領獎失敗');
@@ -215,7 +245,27 @@ export const MeowAcademyApp: React.FC = () => {
     }
     setNotificationsEnabled(next);
     setNotifState(next);
+    if (next) {
+      triggerNotificationSync(gameState);
+    }
     showToast(next ? '🔔 已開啟本地手機護理提醒' : '🔕 已關閉推送通知');
+  };
+
+  const handleToggleQuietHours = () => {
+    const next = !quietHours;
+    setQuietHoursEnabled(next);
+    setQuietHoursState(next);
+    triggerNotificationSync(gameState);
+    showToast(
+      next
+        ? '🌙 已開啟夜間勿擾（00:00–08:00 貓咪訓覺）'
+        : '☀️ 已關閉夜間勿擾，通知將按實際時間送出'
+    );
+  };
+
+  const handleTestNotification = async () => {
+    const res = await scheduleTestNotification();
+    showToast(res.message);
   };
 
   const handleToggleMute = () => {
@@ -320,8 +370,11 @@ export const MeowAcademyApp: React.FC = () => {
           unopenedGifts={gameState.unopenedGifts || []}
           serverTime={gameState.serverTime}
           notifEnabled={notifEnabled}
+          quietHours={quietHours}
           muted={muted}
           onToggleNotif={handleToggleNotif}
+          onToggleQuietHours={handleToggleQuietHours}
+          onTestNotification={handleTestNotification}
           onToggleMute={handleToggleMute}
           onLogout={handleLogout}
           onAction={handleAction}
@@ -329,6 +382,7 @@ export const MeowAcademyApp: React.FC = () => {
           onThankHelper={handleThankHelper}
           onUpdateState={(next, msg) => {
             setGameState(next);
+            triggerNotificationSync(next);
             if (msg) showToast(msg);
           }}
           onRefreshState={refreshState}
