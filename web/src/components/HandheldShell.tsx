@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { APP_VERSION } from '@/config/version';
 import { playButtonBeep } from '@/lib/sound';
 
 export type ActiveTab = 'room' | 'homework' | 'expedition' | 'visit' | 'park' | 'social';
@@ -14,6 +15,7 @@ interface HandheldShellProps {
   onButtonB?: () => void;
   isPollingPaused?: boolean;
   isCloud?: boolean;
+  onOpenAdmin?: () => void;
 }
 
 export const HandheldShell: React.FC<HandheldShellProps> = ({
@@ -25,6 +27,7 @@ export const HandheldShell: React.FC<HandheldShellProps> = ({
   onButtonB,
   isPollingPaused,
   isCloud,
+  onOpenAdmin,
 }) => {
   const tabs: Array<{ id: ActiveTab; label: string }> = [
     { id: 'room', label: '屋企' },
@@ -163,6 +166,22 @@ export const HandheldShell: React.FC<HandheldShellProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Subtle Footer with Auto-bumped Version & Admin Toggle */}
+      <footer className="mt-2.5 flex items-center justify-center gap-3 text-[11px] font-bold text-[#9c9282]">
+        <span>SneakyPaws {APP_VERSION}</span>
+        <span>•</span>
+        <button
+          type="button"
+          onClick={() => {
+            playButtonBeep();
+            onOpenAdmin?.();
+          }}
+          className="underline decoration-dotted hover:text-[#f3ebd8] transition-colors"
+        >
+          Admin
+        </button>
+      </footer>
     </div>
   );
 };

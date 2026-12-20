@@ -18,9 +18,11 @@ import type {
   Player,
   RoomEvent,
 } from '@/lib/types';
+import { CheckinModal } from './CheckinModal';
 import { DreamRunnerGame, PushCupGame, SwatFurGame } from './MiniGames';
 import { PixelCatSvg } from './PixelCatSvg';
 import { RoomBackgroundSvg } from './RoomBackgroundSvg';
+import { ShareCardGenerator } from './ShareCardGenerator';
 import { ShopWardrobeModal } from './ShopWardrobeModal';
 import { TeaserMiniGame } from './TeaserMiniGame';
 
@@ -45,6 +47,7 @@ interface RoomScreenProps {
   onUpdateState: (next: GameStatePayload, toastMsg?: string) => void;
   onRefreshState: () => Promise<void>;
   onNotify: (msg: string) => void;
+  onOpenNewspaper?: () => void;
   toast: string | null;
 }
 
@@ -69,12 +72,15 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   onUpdateState,
   onRefreshState,
   onNotify,
+  onOpenNewspaper,
   toast,
 }) => {
   const [activeGame, setActiveGame] = useState<'none' | 'teaser' | 'push_cup' | 'swat_fur' | 'dream'>('none');
   const [showGameMenu, setShowGameMenu] = useState(false);
   const [showShop, setShowShop] = useState(false);
   const [showAlbum, setShowAlbum] = useState(false);
+  const [showCheckin, setShowCheckin] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   const [openedGiftResult, setOpenedGiftResult] = useState<{ sender: string; item: string; msg: string } | null>(null);
   const [peekingBox, setPeekingBox] = useState(false);
   const [randomMoment, setRandomMoment] = useState<string | null>(null);
@@ -223,6 +229,41 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             type="button"
             onClick={() => {
               playButtonBeep();
+              setShowCheckin(true);
+            }}
+            title="七日簽到・邀請好友"
+            className="px-1.5 py-0.5 rounded border border-[#203018] bg-[#d9e4be]"
+          >
+            📅
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
+              setShowShare(true);
+            }}
+            title="生成港式分享海報"
+            className="px-1.5 py-0.5 rounded border border-[#203018] bg-[#d9e4be]"
+          >
+            🖼️
+          </button>
+          {onOpenNewspaper && (
+            <button
+              type="button"
+              onClick={() => {
+                playButtonBeep();
+                onOpenNewspaper();
+              }}
+              title="離線八卦日報"
+              className="px-1.5 py-0.5 rounded border border-[#203018] bg-[#d9e4be]"
+            >
+              📰
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
               setShowShop(true);
             }}
             title="商店・衣櫃・扭蛋"
@@ -331,6 +372,32 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
         <div className="absolute top-1.5 right-1.5 z-10 text-[10px] font-black bg-[#d9e4be]/90 px-1 rounded border border-[#203018]">
           ⚖️{cat.weight.toFixed(1)}kg
         </div>
+
+        {/* Corner Mystery Parcel (HK 08:00+) */}
+        {(() => {
+          const hkMs = serverTime + 8 * 3600 * 1000;
+          const hkDate = new Date(hkMs).toISOString().slice(0, 10);
+          const hkHour = new Date(hkMs).getUTCHours();
+          const showParcel = hkHour >= 8 && player.last_parcel_date !== hkDate;
+          if (!showParcel) return null;
+          return (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const res = await api.openParcel(player.academy_id);
+                  playSuccess();
+                  onUpdateState(res, res.message);
+                } catch (e) {
+                  onNotify(e instanceof Error ? e.message : '拆箱失敗');
+                }
+              }}
+              className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-10 px-2 py-0.5 rounded bg-amber-300 border-2 border-[#203018] text-[10px] font-black animate-bounce shadow"
+            >
+              ✨📦 門前神秘紙皮箱
+            </button>
+          );
+        })()}
 
         {/* Unopened Gift Box Badge */}
         {unopenedGifts.length > 0 && (
@@ -655,6 +722,24 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             收好禮物！
           </button>
         </div>
+      )}
+
+      {showCheckin && (
+        <CheckinModal
+          player={player}
+          onUpdateState={onUpdateState}
+          onClose={() => setShowCheckin(false)}
+        />
+      )}
+
+      {showShare && (
+        <ShareCardGenerator
+          player={player}
+          cat={cat}
+          initialTemplate={thiefEvent ? 'wanted' : 'meowgram'}
+          customText={thiefEvent ? `${thiefEvent.visitor_nickname} 偷食雪櫃肉泥！` : undefined}
+          onClose={() => setShowShare(false)}
+        />
       )}
     </div>
   );

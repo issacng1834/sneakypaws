@@ -19,6 +19,12 @@ export interface Player {
   park_phrase: string;
   park_phrase_at: number;
   created_at: number;
+  invited_by?: string | null;
+  invite_count?: number;
+  invite_title?: string | null;
+  login_streak?: number;
+  last_checkin_date?: string;
+  last_parcel_date?: string;
 }
 
 export interface PhotoEntry {
@@ -241,4 +247,11 @@ export interface GameStatePayload {
   activePlaydate?: Playdate | null;
   unopenedGifts?: GiftBox[];
   activeExpedition?: Expedition | null;
+  showOfflineNewspaper?: boolean;
+}
+
+export interface NewspaperHeadline {
+  tag: string;
+  text: string;
+  targetId?: string;
 }

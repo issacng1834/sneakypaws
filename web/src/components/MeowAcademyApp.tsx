@@ -10,8 +10,8 @@ import {
   scheduleCareNotifications,
   setNotificationsEnabled,
 } from '@/lib/notificationHelper';
-import { isMuted, setMuted } from '@/lib/sound';
-import type { BreedId, DailyHomework, GameStatePayload } from '@/lib/types';
+import { isMuted, playFail, playSuccess, setMuted } from '@/lib/sound';
+import type { BreedId, DailyHomework, GameStatePayload, NewspaperHeadline } from '@/lib/types';
 import { CentralPark } from './CentralPark';
 import { ExpeditionAlchemyPanel } from './ExpeditionAlchemyPanel';
 import { type ActiveTab, HandheldShell } from './HandheldShell';
@@ -20,6 +20,7 @@ import { AdoptScreen, LoginScreen } from './LoginAndAdopt';
 import { RoomScreen } from './RoomScreen';
 import { SocialHubPanel } from './SocialHubPanel';
 import { VisitPanel } from './VisitPanel';
+import { WelcomeNewspaperModal } from './WelcomeNewspaperModal';
 
 const SESSION_KEY = 'sneakypaws_session_v1';
 
@@ -31,16 +32,32 @@ export const MeowAcademyApp: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [muted, setMutedState] = useState(false);
   const [notifEnabled, setNotifState] = useState(true);
+  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [helpCode, setHelpCode] = useState<string | null>(null);
+  const [isSystemLocked, setIsSystemLocked] = useState(false);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [newspaperHeadlines, setNewspaperHeadlines] = useState<NewspaperHeadline[] | null>(null);
 
   useEffect(() => {
     setMutedState(isMuted());
     setNotifState(isNotificationsEnabled());
+
+    const params = new URLSearchParams(window.location.search);
+    const inv = params.get('invite');
+    const hlp = params.get('help');
+    if (inv && /^\d{6}$/.test(inv)) setInviteCode(inv);
+    if (hlp) setHelpCode(hlp);
+
+    void api.getStatus().then((s) => setIsSystemLocked(s.is_locked)).catch(() => {});
+
     const raw = window.localStorage.getItem(SESSION_KEY);
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as { nickname: string; academyId: string };
         if (parsed.nickname && parsed.academyId) {
-          void handleEnter(parsed.nickname, parsed.academyId);
+          void handleEnter(parsed.nickname, parsed.academyId, inv || undefined);
         }
       } catch {
         // ignore invalid saved session
@@ -56,17 +73,30 @@ export const MeowAcademyApp: React.FC = () => {
     }, 3500);
   };
 
-  const handleEnter = async (nickname: string, academyId: string) => {
+  const openNewspaper = async (academyId: string) => {
+    try {
+      const res = await api.getNewspaper(academyId);
+      setNewspaperHeadlines(res.headlines);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleEnter = async (nickname: string, academyId: string, invOverride?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const state = await api.enter(nickname, academyId);
+      const state = await api.enter(nickname, academyId, invOverride ?? (inviteCode || undefined));
       window.localStorage.setItem(SESSION_KEY, JSON.stringify({ nickname, academyId }));
       saveAccountToDevice(nickname, academyId);
       setGameState(state);
       void scheduleCareNotifications(state.cat, state.homeworks, state.serverTime);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '登入失敗');
+      if ((e as { isLocked?: boolean }).isLocked) {
+        setIsSystemLocked(true);
+      } else {
+        setError(e instanceof Error ? e.message : '登入失敗');
+      }
     } finally {
       setLoading(false);
     }
@@ -92,8 +122,13 @@ export const MeowAcademyApp: React.FC = () => {
     try {
       const next = await api.getState(gameState.player.academy_id);
       setGameState(next);
-    } catch {
-      // ignore transient network hiccup during background poll
+      if (next.showOfflineNewspaper) {
+        void openNewspaper(gameState.player.academy_id);
+      }
+    } catch (e) {
+      if ((e as { isLocked?: boolean }).isLocked) {
+        setIsSystemLocked(true);
+      }
     }
   }, [gameState?.player?.academy_id]);
 
@@ -205,6 +240,11 @@ export const MeowAcademyApp: React.FC = () => {
       showTabs={hasCat}
       isPollingPaused={isPaused}
       isCloud={isCloudMode()}
+      onOpenAdmin={() => {
+        setAdminError(null);
+        setAdminPassword('');
+        setShowAdminModal(true);
+      }}
       onButtonB={() => {
         if (hasCat && activeTab !== 'room') setActiveTab('room');
       }}
@@ -212,7 +252,52 @@ export const MeowAcademyApp: React.FC = () => {
         if (hasCat && activeTab === 'room') void refreshState();
       }}
     >
-      {!gameState && <LoginScreen onEnter={handleEnter} loading={loading} error={error} />}
+      {/* Help Boost URL Banner */}
+      {helpCode && !isSystemLocked && (
+        <div className="mb-1.5 bg-[#e06d53] text-white border-2 border-[#203018] rounded p-2 flex items-center justify-between gap-2 text-[10px] font-black">
+          <span>⚡ 好友向你發出打氣加速求助！</span>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const res = await api.boostHelp(helpCode, gameState?.player?.academy_id);
+                playSuccess();
+                showToast(res.message);
+                setHelpCode(null);
+                if (gameState?.player?.academy_id) await refreshState();
+              } catch (e) {
+                playFail();
+                showToast(e instanceof Error ? e.message : '加速失敗');
+                setHelpCode(null);
+              }
+            }}
+            className="px-2 py-1 rounded bg-[#203018] text-white whitespace-nowrap"
+          >
+            幫手加速 -30%
+          </button>
+        </div>
+      )}
+
+      {isSystemLocked ? (
+        <div className="flex flex-col items-center justify-center flex-1 text-center gap-3 p-4">
+          <div className="text-4xl">🚧</div>
+          <div className="text-sm font-black text-[#203018]">
+            SneakyPaws 暫停開放／維護中
+          </div>
+          <p className="text-[11px] font-bold text-[#445a34]">
+            學園貓咪正在進行緊急裝修與維護，請稍後再試！（管理員可點擊最底部 Admin 按鈕解鎖）
+          </p>
+        </div>
+      ) : (
+        <>
+          {!gameState && (
+            <LoginScreen
+              onEnter={(nick, id) => handleEnter(nick, id)}
+              inviteCode={inviteCode}
+              loading={loading}
+              error={error}
+            />
+          )}
 
       {gameState && !gameState.cat && (
         <AdoptScreen
@@ -248,6 +333,7 @@ export const MeowAcademyApp: React.FC = () => {
           }}
           onRefreshState={refreshState}
           onNotify={showToast}
+          onOpenNewspaper={() => void openNewspaper(gameState.player.academy_id)}
           toast={toast}
         />
       )}
@@ -298,6 +384,69 @@ export const MeowAcademyApp: React.FC = () => {
           cat={gameState.cat}
           onRefreshState={refreshState}
         />
+      )}
+        </>
+      )}
+
+      {/* Offline Welcome Back Newspaper */}
+      {newspaperHeadlines && (
+        <WelcomeNewspaperModal
+          headlines={newspaperHeadlines}
+          onCounterAttack={() => {
+            setNewspaperHeadlines(null);
+            setActiveTab('visit');
+          }}
+          onClose={() => setNewspaperHeadlines(null)}
+        />
+      )}
+
+      {/* Admin Global Lock Modal */}
+      {showAdminModal && (
+        <div className="absolute inset-0 z-50 bg-[#203018]/90 text-[#c7d3a8] p-4 flex flex-col items-center justify-center gap-3">
+          <div className="text-xs font-black">🔐 管理員全局鎖定開關</div>
+          <div className="text-[10px] font-bold">
+            目前狀態：{isSystemLocked ? '🔴 維護鎖定中' : '🟢 正常開放'}
+          </div>
+          <input
+            type="password"
+            placeholder="輸入管理員密碼"
+            value={adminPassword}
+            onChange={(e) => setAdminPassword(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded bg-[#e3ecd0] text-[#203018] text-xs font-bold border-2 border-[#c7d3a8]"
+          />
+          {adminError && <div className="text-[10px] font-black text-red-300">{adminError}</div>}
+          <div className="flex gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => setShowAdminModal(false)}
+              className="flex-1 py-1.5 rounded bg-[#445a34] text-xs font-black"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setAdminError(null);
+                try {
+                  const res = await api.toggleAdminLock(adminPassword);
+                  playSuccess();
+                  setIsSystemLocked(res.is_locked);
+                  setShowAdminModal(false);
+                  showToast(res.is_locked ? '🔒 已開啟全局維護鎖定' : '🔓 已解除鎖定，恢復開放！');
+                  if (!res.is_locked && gameState?.player?.academy_id) {
+                    void refreshState();
+                  }
+                } catch (e) {
+                  playFail();
+                  setAdminError(e instanceof Error ? e.message : '密碼錯誤');
+                }
+              }}
+              className="flex-1 py-1.5 rounded bg-[#e06d53] text-white text-xs font-black"
+            >
+              {isSystemLocked ? '一鍵解鎖' : '一鍵鎖定'}
+            </button>
+          </div>
+        </div>
       )}
     </HandheldShell>
   );

@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   CORS_ORIGIN?: string;
+  ADMIN_PASSWORD?: string;
 }
 
 export type BreedId =
@@ -23,6 +24,12 @@ export interface PlayerRow {
   park_phrase: string;
   park_phrase_at: number;
   created_at: number;
+  invited_by?: string | null;
+  invite_count?: number;
+  invite_title?: string | null;
+  login_streak?: number;
+  last_checkin_date?: string;
+  last_parcel_date?: string;
 }
 
 export interface CatRow {

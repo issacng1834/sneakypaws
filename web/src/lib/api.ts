@@ -33,7 +33,12 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers || {}),
     },
   });
-  const data = (await res.json()) as T & { error?: string };
+  const data = (await res.json()) as T & { error?: string; is_locked?: boolean };
+  if (res.status === 503 && data.is_locked) {
+    const err = new Error(data.error || '系統維護鎖定中') as Error & { isLocked?: boolean };
+    err.isLocked = true;
+    throw err;
+  }
   if (!res.ok) {
     throw new Error(data.error || '請求失敗');
   }
@@ -254,11 +259,11 @@ function settleLocalCat(cat: Cat | null, player: Player, now: number): Cat | nul
 }
 
 export const api = {
-  async enter(nickname: string, academyId: string): Promise<GameStatePayload> {
+  async enter(nickname: string, academyId: string, invitedBy?: string): Promise<GameStatePayload> {
     if (isCloudMode()) {
       return fetchJson<GameStatePayload>('/api/auth/enter', {
         method: 'POST',
-        body: JSON.stringify({ nickname, academyId }),
+        body: JSON.stringify({ nickname, academyId, invitedBy }),
       });
     }
     const now = Date.now();
@@ -824,6 +829,44 @@ export const api = {
     return fetchJson('/api/meowgram/comment', {
       method: 'POST',
       body: JSON.stringify({ postId, nickname, text }),
+    });
+  },
+
+  // --- v3 Viral, Newspaper, Checkin, Parcel & Admin Lock ---
+  async getStatus(): Promise<{ ok: boolean; is_locked: boolean; serverTime: number }> {
+    if (!isCloudMode()) return { ok: true, is_locked: false, serverTime: Date.now() };
+    return fetchJson('/api/status');
+  },
+
+  async toggleAdminLock(password: string, is_locked?: boolean): Promise<{ ok: boolean; is_locked: boolean }> {
+    return fetchJson('/api/admin/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ password, is_locked }),
+    });
+  },
+
+  async boostHelp(helpCode: string, helperId?: string): Promise<{ message: string }> {
+    return fetchJson('/api/help/boost', {
+      method: 'POST',
+      body: JSON.stringify({ helpCode, helperId }),
+    });
+  },
+
+  async getNewspaper(academyId: string): Promise<{ headlines: Array<{ tag: string; text: string; targetId?: string }> }> {
+    return fetchJson(`/api/newspaper?academy_id=${encodeURIComponent(academyId)}`);
+  },
+
+  async checkin(academyId: string): Promise<GameStatePayload & { streak: number; message: string }> {
+    return fetchJson('/api/checkin', {
+      method: 'POST',
+      body: JSON.stringify({ academyId }),
+    });
+  },
+
+  async openParcel(academyId: string): Promise<GameStatePayload & { message: string }> {
+    return fetchJson('/api/parcel/open', {
+      method: 'POST',
+      body: JSON.stringify({ academyId }),
     });
   },
 };

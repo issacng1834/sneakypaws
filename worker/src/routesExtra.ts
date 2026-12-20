@@ -1,5 +1,5 @@
 import { GACHA_POOL, HK_MAPS, ITEMS, MATERIALS } from './gameData';
-import { clamp, settlePlayerState } from './settlement';
+import { clamp, getHkDateString, settlePlayerState } from './settlement';
 import type {
   Env,
   ExpeditionRow,
@@ -858,6 +858,223 @@ export async function handleExtraRoutes(
       .bind(JSON.stringify(comments), postId)
       .run();
     return jsonResponse({ serverTime: nowMs, ok: true }, env);
+  }
+
+  // 16. Help Boost (-30% remaining time for homework or expedition)
+  if (request.method === 'POST' && path === '/api/help/boost') {
+    const body = await readJson<{ helpCode?: string; helperId?: string }>();
+    const helpCode = (body.helpCode || '').trim();
+    const helperId = (body.helperId || 'guest').trim();
+    const match = helpCode.match(/^(hw|exp)_(\d+)$/);
+    if (!match) return errorResponse('無效嘅求助加速代碼', env);
+
+    const targetType = match[1];
+    const targetId = Number(match[2]);
+
+    const dup = await env.DB.prepare(
+      'SELECT id FROM help_boosts WHERE target_type = ? AND target_id = ? AND helper_id = ?'
+    )
+      .bind(targetType, targetId, helperId)
+      .first();
+    if (dup) return errorResponse('你已經幫佢加過速啦！', env);
+
+    let ownerId = '';
+    if (targetType === 'hw') {
+      const hw = await env.DB.prepare("SELECT * FROM daily_homeworks WHERE id = ? AND status = 'in_progress'")
+        .bind(targetId)
+        .first<{ academy_id: string; ends_at: number }>();
+      if (!hw) return errorResponse('該功課已經完成或唔存在', env);
+      ownerId = hw.academy_id;
+      const remain = Math.max(0, hw.ends_at - nowMs);
+      const nextEnds = nowMs + Math.round(remain * 0.7);
+      await env.DB.prepare('UPDATE daily_homeworks SET ends_at = ? WHERE id = ?')
+        .bind(nextEnds, targetId)
+        .run();
+    } else {
+      const exp = await env.DB.prepare("SELECT * FROM expeditions WHERE id = ? AND status = 'in_progress'")
+        .bind(targetId)
+        .first<{ academy_id: string; ends_at: number }>();
+      if (!exp) return errorResponse('該探險已經完成或唔存在', env);
+      ownerId = exp.academy_id;
+      const remain = Math.max(0, exp.ends_at - nowMs);
+      const nextEnds = nowMs + Math.round(remain * 0.7);
+      await env.DB.prepare('UPDATE expeditions SET ends_at = ? WHERE id = ?')
+        .bind(nextEnds, targetId)
+        .run();
+    }
+
+    await env.DB.prepare(
+      'INSERT INTO help_boosts (target_type, target_id, helper_id, created_at) VALUES (?, ?, ?, ?)'
+    )
+      .bind(targetType, targetId, helperId, nowMs)
+      .run();
+
+    // Grant helper free churu reset + 30 coins if logged in
+    if (isValidAcademyId(helperId) && helperId !== ownerId) {
+      await env.DB.prepare('UPDATE players SET coins = coins + 30 WHERE academy_id = ?')
+        .bind(helperId)
+        .run();
+      await env.DB.prepare('UPDATE cats SET churu_used_today = MAX(0, churu_used_today - 1) WHERE academy_id = ?')
+        .bind(helperId)
+        .run();
+    }
+
+    return jsonResponse({
+      serverTime: nowMs,
+      message: '⚡ 打氣加速成功！對方剩餘時間縮短 30%，你亦獲得免費肉泥額度＋30 金幣！',
+    }, env);
+  }
+
+  // 17. Offline Welcome Back Newspaper
+  if (request.method === 'GET' && path === '/api/newspaper') {
+    const academyId = (url.searchParams.get('academy_id') || '').trim();
+    if (!isValidAcademyId(academyId)) return errorResponse('學園編號無效', env);
+
+    const events = await env.DB.prepare(
+      'SELECT * FROM room_events WHERE host_id = ? ORDER BY created_at DESC LIMIT 5'
+    )
+      .bind(academyId)
+      .all<{ id: number; visitor_id: string; visitor_nickname: string; event_type: string; message: string; created_at: number }>();
+
+    const sold = await env.DB.prepare(
+      "SELECT * FROM flea_market WHERE seller_room_id = ? AND status = 'sold' ORDER BY created_at DESC LIMIT 3"
+    )
+      .bind(academyId)
+      .all<{ item_code: string; price: number }>();
+
+    const headlines: Array<{ tag: string; text: string; targetId?: string }> = [];
+    for (const ev of events.results) {
+      headlines.push({
+        tag: ev.event_type === 'steal_churu' ? '🚨 肉泥失竊' : ev.event_type.startsWith('prank') ? '😜 街坊整蠱' : '💖 好鄰居',
+        text: ev.message,
+        targetId: ev.visitor_id,
+      });
+    }
+    for (const s of sold.results) {
+      const label = ITEMS[s.item_code]?.name || MATERIALS[s.item_code]?.name || s.item_code;
+      headlines.push({
+        tag: '💰 黑市捷報',
+        text: `你寄賣嘅【${label}】已成功售出，賺取 ${s.price} 金幣！`,
+      });
+    }
+    if (headlines.length === 0) {
+      headlines.push({ tag: '📰 今日平靜', text: '屋企附近風平浪靜，貓咪乖乖等緊你餵食！' });
+    }
+
+    return jsonResponse({ serverTime: nowMs, headlines }, env);
+  }
+
+  // 18. 7-Day Continuous Check-in
+  if (request.method === 'POST' && path === '/api/checkin') {
+    const body = await readJson<{ academyId?: string }>();
+    const academyId = (body.academyId || '').trim();
+    if (!isValidAcademyId(academyId)) return errorResponse('學園編號無效', env);
+
+    const player = await env.DB.prepare('SELECT * FROM players WHERE academy_id = ?')
+      .bind(academyId)
+      .first<PlayerRow>();
+    if (!player) return errorResponse('玩家不存在', env, 404);
+
+    const hkToday = getHkDateString(nowMs);
+    const hkYesterday = getHkDateString(nowMs - 86_400_000);
+    if (player.last_checkin_date === hkToday) {
+      return errorResponse('今日已經簽咗到啦，聽日再嚟！', env);
+    }
+
+    let nextStreak = player.last_checkin_date === hkYesterday ? (player.login_streak || 0) + 1 : 1;
+    if (nextStreak > 7) nextStreak = 1;
+
+    const coinRewards = [30, 50, 70, 90, 120, 150, 250];
+    const coins = coinRewards[nextStreak - 1] || 50;
+
+    await env.DB.prepare(
+      'UPDATE players SET coins = coins + ?, login_streak = ?, last_checkin_date = ? WHERE academy_id = ?'
+    )
+      .bind(coins, nextStreak, hkToday, academyId)
+      .run();
+
+    let bonusItem = '';
+    if (nextStreak === 7) {
+      const rewardCode = nowMs % 2 === 0 ? 'fish_headband' : 'mystery_cookie_giant';
+      bonusItem = ITEMS[rewardCode].name;
+      await env.DB.prepare(
+        `INSERT INTO inventory (academy_id, item_id, quantity) VALUES (?, ?, 1)
+         ON CONFLICT(academy_id, item_id) DO UPDATE SET quantity = quantity + 1`
+      )
+        .bind(academyId, rewardCode)
+        .run();
+    } else if (nextStreak % 2 === 0) {
+      await env.DB.prepare('UPDATE cats SET churu_used_today = MAX(0, churu_used_today - 1) WHERE academy_id = ?')
+        .bind(academyId)
+        .run();
+      bonusItem = '免費肉泥額度 +1';
+    }
+
+    const updated = await settlePlayerState(env.DB, academyId, nowMs);
+    return jsonResponse({
+      serverTime: nowMs,
+      streak: nextStreak,
+      message: `📅 第 ${nextStreak} 日簽到成功！獲得 ${coins} 金幣${bonusItem ? ` ＋ 【${bonusItem}】` : ''}！`,
+      ...updated,
+    }, env);
+  }
+
+  // 19. Daily 08:00+ Glowing Mystery Parcel at Doorstep
+  if (request.method === 'POST' && path === '/api/parcel/open') {
+    const body = await readJson<{ academyId?: string }>();
+    const academyId = (body.academyId || '').trim();
+    if (!isValidAcademyId(academyId)) return errorResponse('學園編號無效', env);
+
+    const hkMs = nowMs + 8 * 3600 * 1000;
+    const hkHour = new Date(hkMs).getUTCHours();
+    if (hkHour < 8) {
+      return errorResponse('街坊神秘紙皮箱每日朝早 8 點先送到門口！', env);
+    }
+
+    const player = await env.DB.prepare('SELECT * FROM players WHERE academy_id = ?')
+      .bind(academyId)
+      .first<PlayerRow>();
+    if (!player) return errorResponse('玩家不存在', env, 404);
+
+    const hkToday = getHkDateString(nowMs);
+    if (player.last_parcel_date === hkToday) {
+      return errorResponse('今日門口個神秘紙皮箱已經拆過啦！', env);
+    }
+
+    await env.DB.prepare('UPDATE players SET last_parcel_date = ? WHERE academy_id = ?')
+      .bind(hkToday, academyId)
+      .run();
+
+    const roll = nowMs % 3;
+    let rewardMsg = '';
+    if (roll === 0) {
+      const matKeys = ['dried_scallop', 'milk_tea_pearl', 'mystery_herb'];
+      const code = matKeys[nowMs % matKeys.length];
+      await env.DB.prepare(
+        `INSERT INTO inventory_materials (academy_id, material_code, quantity) VALUES (?, ?, 1)
+         ON CONFLICT(academy_id, material_code) DO UPDATE SET quantity = quantity + 1`
+      )
+        .bind(academyId, code)
+        .run();
+      rewardMsg = `📦 拆開街坊神秘紙皮箱：入面有稀有素材【${MATERIALS[code].name}】！`;
+    } else if (roll === 1) {
+      const prankCode = nowMs % 2 === 0 ? 'prank_cucumber' : 'prank_catnip';
+      await env.DB.prepare(
+        `INSERT INTO inventory (academy_id, item_id, quantity) VALUES (?, ?, 1)
+         ON CONFLICT(academy_id, item_id) DO UPDATE SET quantity = quantity + 1`
+      )
+        .bind(academyId, prankCode)
+        .run();
+      rewardMsg = `📦 拆開神秘紙皮箱：執到免費整蠱道具【${ITEMS[prankCode].name}】！`;
+    } else {
+      await env.DB.prepare('UPDATE players SET coins = coins + 45 WHERE academy_id = ?')
+        .bind(academyId)
+        .run();
+      rewardMsg = '📦 紙皮箱入面有張搞笑紙條：「隔離屋隻貓覺得你今日好型」＋ 45 金幣！';
+    }
+
+    const updated = await settlePlayerState(env.DB, academyId, nowMs);
+    return jsonResponse({ serverTime: nowMs, message: rewardMsg, ...updated }, env);
   }
 
   return null;

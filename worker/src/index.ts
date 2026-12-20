@@ -63,11 +63,49 @@ export default {
         return jsonResponse({ ok: true, serverTime: nowMs }, env);
       }
 
+      // Global Status & Admin Lock Toggle
+      if (request.method === 'GET' && path === '/api/status') {
+        const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'is_locked'")
+          .first<{ value: string }>();
+        return jsonResponse({ ok: true, is_locked: row?.value === 'true', serverTime: nowMs }, env);
+      }
+
+      if (request.method === 'POST' && path === '/api/admin/toggle') {
+        const body = await readJson<{ password?: string; is_locked?: boolean }>(request);
+        if (!env.ADMIN_PASSWORD || body.password !== env.ADMIN_PASSWORD) {
+          return errorResponse('管理員密碼錯誤', env, 401);
+        }
+        const current = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'is_locked'")
+          .first<{ value: string }>();
+        const nextVal =
+          typeof body.is_locked === 'boolean'
+            ? body.is_locked
+              ? 'true'
+              : 'false'
+            : current?.value === 'true'
+            ? 'false'
+            : 'true';
+        await env.DB.prepare(
+          "INSERT INTO app_settings (key, value) VALUES ('is_locked', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        )
+          .bind(nextVal)
+          .run();
+        return jsonResponse({ ok: true, is_locked: nextVal === 'true', serverTime: nowMs }, env);
+      }
+
+      // Global Lock Interceptor
+      const lockRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'is_locked'")
+        .first<{ value: string }>();
+      if (lockRow?.value === 'true') {
+        return jsonResponse({ error: '系統維護鎖定中', is_locked: true }, env, 503);
+      }
+
       // 1. Auth Enter (Login or Register by Nickname + 6-digit Academy ID)
       if (request.method === 'POST' && path === '/api/auth/enter') {
-        const body = await readJson<{ nickname?: string; academyId?: string }>(request);
+        const body = await readJson<{ nickname?: string; academyId?: string; invitedBy?: string }>(request);
         const academyId = (body.academyId || '').trim();
         const nickname = (body.nickname || '').trim();
+        const invitedBy = (body.invitedBy || '').trim();
 
         if (!isValidAcademyId(academyId)) {
           return errorResponse('請輸入 6 位數字學園編號！', env);
@@ -81,11 +119,12 @@ export default {
           .first<PlayerRow>();
 
         if (!existing) {
+          const validInviter = isValidAcademyId(invitedBy) && invitedBy !== academyId ? invitedBy : null;
           await env.DB.prepare(
-            `INSERT INTO players (academy_id, nickname, coins, credits, last_active_at, created_at)
-             VALUES (?, ?, 120, 0, ?, ?)`
+            `INSERT INTO players (academy_id, nickname, coins, credits, last_active_at, created_at, invited_by)
+             VALUES (?, ?, 120, 0, ?, ?, ?)`
           )
-            .bind(academyId, nickname, nowMs, nowMs)
+            .bind(academyId, nickname, nowMs, nowMs, validInviter)
             .run();
 
           for (const itemId of STARTER_ITEMS) {
@@ -162,7 +201,62 @@ export default {
           .run();
 
         const state = await settlePlayerState(env.DB, academyId, nowMs);
-        return jsonResponse({ serverTime: nowMs, ...state }, env);
+
+        // Process viral invite bonus if invited_by is set
+        if (state.player.invited_by && isValidAcademyId(state.player.invited_by)) {
+          const inviter = await env.DB.prepare('SELECT * FROM players WHERE academy_id = ?')
+            .bind(state.player.invited_by)
+            .first<PlayerRow>();
+          if (inviter) {
+            // Reward invitee (+300 coins + rwb_scarf)
+            await env.DB.prepare('UPDATE players SET coins = coins + 300 WHERE academy_id = ?')
+              .bind(academyId)
+              .run();
+            await env.DB.prepare(
+              `INSERT INTO inventory (academy_id, item_id, quantity) VALUES (?, 'rwb_scarf', 1)
+               ON CONFLICT(academy_id, item_id) DO UPDATE SET quantity = quantity + 1`
+            )
+              .bind(academyId)
+              .run();
+
+            // Reward inviter (+300 coins, increment invite_count, milestone unlocks)
+            const nextCount = (inviter.invite_count || 0) + 1;
+            const newTitle = nextCount >= 3 ? '街坊拉客貓王' : inviter.invite_title || null;
+            await env.DB.prepare(
+              'UPDATE players SET coins = coins + 300, invite_count = ?, invite_title = ? WHERE academy_id = ?'
+            )
+              .bind(nextCount, newTitle, inviter.academy_id)
+              .run();
+
+            if (nextCount >= 5) {
+              await env.DB.prepare(
+                `INSERT OR IGNORE INTO inventory (academy_id, item_id, quantity) VALUES (?, 'neon_sign', 1)`
+              )
+                .bind(inviter.academy_id)
+                .run();
+            }
+
+            await env.DB.prepare(
+              `INSERT INTO guestbook (host_id, visitor_id, visitor_nickname, visitor_breed, action_type, message, created_at)
+               VALUES (?, ?, ?, ?, 'invite_join', ?, ?)`
+            )
+              .bind(
+                inviter.academy_id,
+                academyId,
+                state.player.nickname,
+                breed,
+                `接受咗你嘅邀請領養 ${catName}！雙方齊齊拎咗 300 金幣獎勵！`,
+                nowMs
+              )
+              .run();
+          }
+        }
+
+        const refreshed = await settlePlayerState(env.DB, academyId, nowMs);
+        const inv = await env.DB.prepare('SELECT * FROM inventory WHERE academy_id = ?')
+          .bind(academyId)
+          .all<InventoryRow>();
+        return jsonResponse({ serverTime: nowMs, inventory: inv.results, ...refreshed }, env);
       }
 
       // 3. Get Full State + Heartbeat
@@ -171,6 +265,11 @@ export default {
         if (!isValidAcademyId(academyId)) {
           return errorResponse('學園編號無效', env);
         }
+
+        const prevPlayer = await env.DB.prepare('SELECT last_active_at FROM players WHERE academy_id = ?')
+          .bind(academyId)
+          .first<{ last_active_at: number }>();
+        const showOfflineNewspaper = prevPlayer ? nowMs - prevPlayer.last_active_at >= 2 * 3600 * 1000 : false;
 
         await env.DB.prepare('UPDATE players SET last_active_at = ? WHERE academy_id = ?')
           .bind(nowMs, academyId)
@@ -239,6 +338,7 @@ export default {
             activePlaydate: activePlaydate || null,
             unopenedGifts: unopenedGifts.results,
             activeExpedition: activeExpedition || null,
+            showOfflineNewspaper,
           },
           env
         );

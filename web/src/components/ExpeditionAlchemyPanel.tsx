@@ -149,6 +149,21 @@ export const ExpeditionAlchemyPanel: React.FC<ExpeditionAlchemyPanelProps> = ({
               {activeExpedition.log_text && (
                 <div className="text-[10px] font-bold">{activeExpedition.log_text}</div>
               )}
+              {activeExpedition.status === 'in_progress' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playButtonBeep();
+                    const url = `${window.location.origin}/?help=exp_${activeExpedition.id}`;
+                    const txt = `我隻貓去咗香港探險！幫手撳一下打氣加速 30%，仲送你免費肉泥 👉 ${url}`;
+                    if (navigator.clipboard) void navigator.clipboard.writeText(txt);
+                    setMsg('📣 已複製探險求助加速文案，快啲貼去 WhatsApp 啦！');
+                  }}
+                  className="py-1 rounded bg-[#e06d53] text-white text-[10px] font-black"
+                >
+                  📣 叫朋友幫手加速 (-30%)
+                </button>
+              )}
               {activeExpedition.status === 'completed' && (
                 <button
                   type="button"

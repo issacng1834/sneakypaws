@@ -9,11 +9,12 @@ import { PixelCatSvg } from './PixelCatSvg';
 
 interface LoginProps {
   onEnter: (nickname: string, academyId: string) => Promise<void>;
+  inviteCode?: string | null;
   loading: boolean;
   error: string | null;
 }
 
-export const LoginScreen: React.FC<LoginProps> = ({ onEnter, loading, error }) => {
+export const LoginScreen: React.FC<LoginProps> = ({ onEnter, inviteCode, loading, error }) => {
   const [nickname, setNickname] = useState('');
   const [academyId, setAcademyId] = useState('');
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
@@ -53,6 +54,22 @@ export const LoginScreen: React.FC<LoginProps> = ({ onEnter, loading, error }) =
       <div className="flex items-center justify-center my-1">
         <PixelCatSvg breed="orange_tabby" stage="adult" expression="happy" size={88} />
       </div>
+
+      {inviteCode && (
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => {
+            playSuccess();
+            const randId = Math.floor(100000 + Math.random() * 900000).toString();
+            const randNick = `街坊${randId.slice(0, 3)}`;
+            void onEnter(randNick, randId);
+          }}
+          className="w-full py-2 px-2 rounded bg-[#e06d53] text-white border-2 border-[#203018] text-[11px] font-black animate-pulse"
+        >
+          🎁 接受 #{inviteCode} 邀請，免註冊一鍵領養貓咪即拎 300🪙＋限定領巾！
+        </button>
+      )}
 
       {savedAccounts.length > 0 && (
         <div className="w-full bg-[#d9e4be] border border-[#203018] rounded p-1.5">

@@ -9,7 +9,13 @@ CREATE TABLE IF NOT EXISTS players (
   last_active_at INTEGER NOT NULL,
   park_phrase TEXT DEFAULT '',
   park_phrase_at INTEGER DEFAULT 0,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  invited_by TEXT DEFAULT NULL,
+  invite_count INTEGER NOT NULL DEFAULT 0,
+  invite_title TEXT DEFAULT NULL,
+  login_streak INTEGER NOT NULL DEFAULT 0,
+  last_checkin_date TEXT NOT NULL DEFAULT '',
+  last_parcel_date TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS cats (
@@ -214,3 +220,19 @@ CREATE INDEX IF NOT EXISTS idx_gift_boxes_recip ON gift_boxes(recipient_id, stat
 CREATE INDEX IF NOT EXISTS idx_expeditions_acad ON expeditions(academy_id, status);
 CREATE INDEX IF NOT EXISTS idx_flea_market_status ON flea_market(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_meowgram_created ON meowgram_posts(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS help_boosts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_type TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  helper_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(target_type, target_id, helper_id)
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+INSERT OR IGNORE INTO app_settings (key, value) VALUES ('is_locked', 'false');

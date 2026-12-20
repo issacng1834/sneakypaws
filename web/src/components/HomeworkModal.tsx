@@ -114,6 +114,22 @@ export const HomeworkPanel: React.FC<HomeworkPanelProps> = ({
                 {hw.status === 'claimed' && '✅ 已領取獎勵'}
               </span>
 
+              {hw.status === 'in_progress' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playButtonBeep();
+                    const url = `${window.location.origin}/?help=hw_${hw.id}`;
+                    const txt = `我隻貓「${cat.name}」做緊功課做到頭暈！幫手撳一下打氣即刻加速 30%，仲送你免費肉泥 👉 ${url}`;
+                    if (navigator.clipboard) void navigator.clipboard.writeText(txt);
+                    alert('📣 已複製求助加速文案！快啲貼去 WhatsApp 叫朋友幫手啦！');
+                  }}
+                  className="px-2 py-1 rounded bg-[#e06d53] text-white font-black"
+                >
+                  📣 叫朋友加速
+                </button>
+              )}
+
               {hw.status === 'available' && (
                 <button
                   type="button"
