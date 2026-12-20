@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { getSavedAccounts, type SavedAccount } from '@/lib/accountStorage';
 import { BREED_LIST } from '@/lib/gameData';
 import { playButtonBeep, playMeow, playSuccess } from '@/lib/sound';
 import type { BreedId } from '@/lib/types';
@@ -15,6 +16,16 @@ interface LoginProps {
 export const LoginScreen: React.FC<LoginProps> = ({ onEnter, loading, error }) => {
   const [nickname, setNickname] = useState('');
   const [academyId, setAcademyId] = useState('');
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
+
+  useEffect(() => {
+    const list = getSavedAccounts();
+    setSavedAccounts(list);
+    if (list.length > 0) {
+      setNickname(list[0].nickname);
+      setAcademyId(list[0].academyId);
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,6 +53,28 @@ export const LoginScreen: React.FC<LoginProps> = ({ onEnter, loading, error }) =
       <div className="flex items-center justify-center my-1">
         <PixelCatSvg breed="orange_tabby" stage="adult" expression="happy" size={88} />
       </div>
+
+      {savedAccounts.length > 0 && (
+        <div className="w-full bg-[#d9e4be] border border-[#203018] rounded p-1.5">
+          <div className="text-[10px] font-black mb-1">📱 手機已記住嘅編號（一按登入）：</div>
+          <div className="flex flex-wrap gap-1">
+            {savedAccounts.map((acc) => (
+              <button
+                key={acc.academyId}
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  playButtonBeep();
+                  void onEnter(acc.nickname, acc.academyId);
+                }}
+                className="px-2 py-0.5 rounded bg-[#203018] text-[#c7d3a8] text-[10px] font-black active:scale-95 disabled:opacity-50"
+              >
+                {acc.nickname} (#{acc.academyId})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="w-full flex flex-col gap-2.5">
         <div>

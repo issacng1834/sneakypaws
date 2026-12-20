@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { downloadAccountPass } from '@/lib/accountStorage';
 import { ADULT_FORM_LABELS, BREED_MAP, STAGE_LABELS } from '@/lib/gameData';
 import { playAlert, playButtonBeep, playMeow, playPurr, playSuccess } from '@/lib/sound';
 import type { Cat, CatExpression, DailyHomework, Player, RoomEvent } from '@/lib/types';
@@ -21,6 +22,7 @@ interface RoomScreenProps {
   onAction: (action: string, score?: number) => Promise<void>;
   onCatchThief: (eventId: number) => Promise<void>;
   onThankHelper: (eventId: number) => Promise<void>;
+  onNotify: (msg: string) => void;
   toast: string | null;
 }
 
@@ -38,6 +40,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   onAction,
   onCatchThief,
   onThankHelper,
+  onNotify,
   toast,
 }) => {
   const [playingTeaser, setPlayingTeaser] = useState(false);
@@ -98,11 +101,36 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
       {/* Top Status Header */}
       <div className="flex items-center justify-between border-b-2 border-[#203018] pb-1 text-[10px] font-black">
         <div className="flex items-center gap-1.5 truncate">
-          <span>#{player.academy_id}</span>
+          <button
+            type="button"
+            title="複製 6 位數學園編號"
+            onClick={() => {
+              playButtonBeep();
+              if (navigator.clipboard) {
+                void navigator.clipboard.writeText(player.academy_id);
+                onNotify(`📋 已複製學園編號 #${player.academy_id}`);
+              }
+            }}
+            className="underline decoration-dotted active:scale-95"
+          >
+            #{player.academy_id}
+          </button>
           <span>🪙{player.coins}</span>
           <span>🎓{player.credits}</span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
+              downloadAccountPass(player.nickname, player.academy_id);
+              onNotify('💾 已儲存學園編號備份到手機！');
+            }}
+            title="儲存編號備份到手機"
+            className="px-1.5 py-0.5 rounded border border-[#203018] bg-[#d9e4be]"
+          >
+            💾
+          </button>
           <button
             type="button"
             onClick={() => {

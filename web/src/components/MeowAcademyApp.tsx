@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSyncPolling } from '@/hooks/useSyncPolling';
+import { saveAccountToDevice } from '@/lib/accountStorage';
 import { api, isCloudMode } from '@/lib/api';
 import {
   isNotificationsEnabled,
@@ -59,6 +60,7 @@ export const MeowAcademyApp: React.FC = () => {
     try {
       const state = await api.enter(nickname, academyId);
       window.localStorage.setItem(SESSION_KEY, JSON.stringify({ nickname, academyId }));
+      saveAccountToDevice(nickname, academyId);
       setGameState(state);
       void scheduleCareNotifications(state.cat, state.homeworks, state.serverTime);
     } catch (e) {
@@ -234,6 +236,7 @@ export const MeowAcademyApp: React.FC = () => {
           onAction={handleAction}
           onCatchThief={handleCatchThief}
           onThankHelper={handleThankHelper}
+          onNotify={showToast}
           toast={toast}
         />
       )}
