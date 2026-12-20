@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@keyframes catBreathe {
+  0%, 100% { transform: translateY(0px) scaleY(1); }
+  50% { transform: translateY(-2px) scaleY(1.03); }
+}
+
+@keyframes catWaddle {
+  0%, 100% { transform: translateX(0px) rotate(0deg); }
+  25% { transform: translateX(-3px) rotate(-3deg); }
+  75% { transform: translateX(3px) rotate(3deg); }
+}
+
+@keyframes eggWobble {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-5deg); }
+  75% { transform: rotate(5deg); }
+}
+
+@keyframes floatZzz {
+  0% { opacity: 0; transform: translateY(4px) scale(0.8); }
+  40% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px) scale(1.1); }
+}
+
+.animate-cat-breathe {
+  animation: catBreathe 2.2s ease-in-out infinite;
+}
+
+.animate-cat-waddle {
+  animation: catWaddle 0.7s ease-in-out infinite;
+}
+
+.animate-egg-wobble {
+  animation: eggWobble 1.8s ease-in-out infinite;
+}
+
+.animate-float-zzz {
+  animation: floatZzz 2.2s ease-out infinite;
+}
+
+.lcd-grid {
+  background-image:
+    linear-gradient(to right, rgba(32, 48, 24, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(32, 48, 24, 0.06) 1px, transparent 1px);
+  background-size: 4px 4px;
+}
+
+.pixel-border {
+  box-shadow:
+    0 3px 0 0 #3a342c,
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.35);
+}

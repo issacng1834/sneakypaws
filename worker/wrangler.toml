@@ -1,0 +1,11 @@
+name = "sneakypaws-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+CORS_ORIGIN = "*"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sneakypaws-db"
+database_id = "24394e04-af0b-4aea-a034-2776019593d4"
