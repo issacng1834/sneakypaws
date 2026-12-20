@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { api } from '@/lib/api';
 import { BREED_MAP, PARK_FUNNY_PHRASES } from '@/lib/gameData';
@@ -39,6 +39,15 @@ export const CentralPark: React.FC<CentralParkProps> = ({
   const [serverTime, setServerTime] = useState<number>(Date.now());
   const [duelMsg, setDuelMsg] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState<number>(Date.now());
+  const lastPetSyncRef = useRef<number>(0);
+
+  const handlePetOwnCat = () => {
+    const now = Date.now();
+    if (now - lastPetSyncRef.current >= 30_000) {
+      lastPetSyncRef.current = now;
+      void api.catAction(myAcademyId, 'pet').then(() => onRefreshMyState()).catch(() => {});
+    }
+  };
 
   const loadPark = useCallback(async () => {
     try {
@@ -173,10 +182,12 @@ export const CentralPark: React.FC<CentralParkProps> = ({
       </div>
 
       {/* 3D Outdoor Grass Plaza */}
-      <div className="relative flex-1 min-h-[210px] border-2 border-[#203018] rounded overflow-hidden">
+      <div className="relative flex-1 min-h-[245px] border-2 border-[#203018] rounded overflow-hidden">
         <Park3D
+          myAcademyId={myAcademyId}
           onlineCats={onlineCats}
           serverTime={serverTime}
+          onPetOwnCat={handlePetOwnCat}
           onSelectCat={(c) => {
             playButtonBeep();
             setSelectedCat(c);

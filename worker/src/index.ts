@@ -381,6 +381,9 @@ export default {
           const weightGain = cat.breed === 'orange_tabby' ? 0.25 : 0.12;
           weight = Math.round((weight + weightGain) * 100) / 100;
           toast = '餵咗「無穀物貓糧」，飽飽好滿足！';
+        } else if (action === 'pet') {
+          mood = clamp(mood + 2, 0, 100);
+          toast = '摸摸主子，呼嚕呼嚕好開心 (+2心情)！';
         } else if (action === 'feed_churu') {
           if (churuUsed >= 2) {
             return errorResponse('今日已經食咗 2 條肉泥啦，聽日再食！', env);

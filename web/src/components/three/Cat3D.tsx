@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { BREED_MAP } from '@/lib/gameData';
 import type { AdultForm, BreedId, CatStage } from '@/lib/types';
+import { playCatPurr } from '@/utils/soundHelper';
+import { HeartParticles3D } from './HeartParticles3D';
 
 export interface Cat3DProps {
   name: string;
@@ -17,10 +19,13 @@ export interface Cat3DProps {
   activeEffect?: string | null;
   isSleeping?: boolean;
   isShocked?: boolean;
+  isOwnCat?: boolean;
   bubbleText?: string | null;
   initialPos?: [number, number, number];
-  bounds?: [number, number]; // [halfWidth, halfDepth]
+  bounds?: [number, number];
   otherPositions?: Array<[number, number]>;
+  positionRef?: React.MutableRefObject<THREE.Vector3>;
+  onPet?: () => void;
   onClick?: () => void;
 }
 
@@ -35,21 +40,21 @@ interface CatPalette {
 function getCatPalette(breed: BreedId, variant: string): CatPalette {
   switch (breed) {
     case 'british_shorthair':
-      return { body: '#7f8f9e', shade: '#5e6e7d', belly: '#a5b3c0', earInner: '#cfa0a4', eye: '#e89d1e' };
+      return { body: '#7c8d9e', shade: '#5c6c7c', belly: '#b2c0ce', earInner: '#f3b3be', eye: '#e59a1a' };
     case 'ragdoll':
-      return { body: '#f7f1e3', shade: '#4c3a31', belly: '#ffffff', earInner: '#d4a5a5', eye: '#3ea2e5' };
+      return { body: '#fbf6ec', shade: '#4d3a30', belly: '#ffffff', earInner: '#f3b8c2', eye: '#3ba6eb' };
     case 'orange_tabby':
-      return { body: '#eb8838', shade: '#ba5a16', belly: '#fff5e4', earInner: '#f2a5a0', eye: '#4b8f29' };
+      return { body: '#ee8c3a', shade: '#bc5c16', belly: '#fff6e7', earInner: '#f7b2ad', eye: '#4f962b' };
     case 'sphynx':
-      return { body: '#f2b8b0', shade: '#d48d85', belly: '#fbd5cf', earInner: '#e08e88', eye: '#59a66b' };
+      return { body: '#f5beb6', shade: '#d9938b', belly: '#fde0db', earInner: '#eb9b95', eye: '#59a66b' };
     case 'munchkin':
-      return { body: '#cfa06b', shade: '#a3713f', belly: '#faeedb', earInner: '#ebb0ad', eye: '#458a3c' };
+      return { body: '#d4a36e', shade: '#a67340', belly: '#fcf0df', earInner: '#f5b8b5', eye: '#478d3e' };
     case 'hk_stray':
     default:
       if (variant === 'calico') {
-        return { body: '#faf6ee', shade: '#e27f32', belly: '#ffffff', earInner: '#e9a8a8', eye: '#457a2d' };
+        return { body: '#fcf8f0', shade: '#e38033', belly: '#ffffff', earInner: '#f4b3b8', eye: '#477d2f' };
       }
-      return { body: '#2d3136', shade: '#191b1f', belly: '#f5f5f5', earInner: '#d89b9b', eye: '#d6a422' };
+      return { body: '#2f343a', shade: '#191b1f', belly: '#f7f7f7', earInner: '#e8a2a6', eye: '#dfa924' };
   }
 }
 
@@ -63,23 +68,39 @@ export const Cat3D: React.FC<Cat3DProps> = ({
   activeEffect = null,
   isSleeping = false,
   isShocked = false,
+  isOwnCat = false,
   bubbleText = null,
   initialPos = [0, 0, 0],
-  bounds = [1.5, 1.5],
+  bounds = [1.4, 1.4],
   otherPositions = [],
+  positionRef,
+  onPet,
   onClick,
 }) => {
   const rootRef = useRef<THREE.Group>(null);
   const bodyGroupRef = useRef<THREE.Group>(null);
-  const legFLRef = useRef<THREE.Mesh>(null);
-  const legFRRef = useRef<THREE.Mesh>(null);
-  const legBLRef = useRef<THREE.Mesh>(null);
-  const legBRRef = useRef<THREE.Mesh>(null);
+  const headGroupRef = useRef<THREE.Group>(null);
+  const legFLRef = useRef<THREE.Group>(null);
+  const legFRRef = useRef<THREE.Group>(null);
+  const legBLRef = useRef<THREE.Group>(null);
+  const legBRRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
 
   const posRef = useRef(new THREE.Vector3(initialPos[0], 0, initialPos[2]));
   const targetRef = useRef(new THREE.Vector3(initialPos[0], 0, initialPos[2]));
   const waitTimerRef = useRef(1.2 + Math.random() * 2);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const petTimeoutRef = useRef<number | null>(null);
+
+  const [isPetting, setIsPetting] = useState(false);
+  const [heartBurst, setHeartBurst] = useState(0);
+
+  useEffect(() => {
+    return () => {
+      if (petTimeoutRef.current) window.clearTimeout(petTimeoutRef.current);
+      document.body.style.cursor = 'auto';
+    };
+  }, []);
 
   const pal = useMemo(() => getCatPalette(breed, variant), [breed, variant]);
   const isGhost = activeEffect === 'ghost';
@@ -89,7 +110,7 @@ export const Cat3D: React.FC<Cat3DProps> = ({
   const isCucumber = activeEffect === 'cucumber_shock' || isShocked;
 
   const stageScale =
-    stage === 'kitten' ? 0.72 : stage === 'teen' ? 0.88 : isGiant ? 1.32 : 1.0;
+    stage === 'kitten' ? 0.74 : stage === 'teen' ? 0.88 : isGiant ? 1.32 : 1.0;
   const isPancake = stage === 'adult' && adultForm === 'pancake';
   const isKing = stage === 'adult' && adultForm === 'king';
   const isMunchkin = breed === 'munchkin';
@@ -97,44 +118,73 @@ export const Cat3D: React.FC<Cat3DProps> = ({
   const isBritish = breed === 'british_shorthair';
   const isRagdoll = breed === 'ragdoll';
 
-  const legHeight = isMunchkin ? 0.12 : 0.24;
+  const legHeight = isMunchkin ? 0.11 : 0.2;
+
+  const triggerPetting = () => {
+    playCatPurr();
+    setIsPetting(true);
+    setHeartBurst((b) => b + 1);
+    if (petTimeoutRef.current) window.clearTimeout(petTimeoutRef.current);
+    petTimeoutRef.current = window.setTimeout(() => {
+      setIsPetting(false);
+    }, 2500);
+    onPet?.();
+  };
+
+  const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    const start = pointerDownPosRef.current;
+    pointerDownPosRef.current = null;
+    if (!start) return;
+    const dist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+    if (dist < 6) {
+      if (isOwnCat) {
+        triggerPetting();
+      } else {
+        onClick?.();
+      }
+    }
+  };
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     const t = state.clock.elapsedTime;
     const root = rootRef.current;
     const bodyG = bodyGroupRef.current;
+    const headG = headGroupRef.current;
     if (!root || !bodyG) return;
 
-    // Egg stage: gentle wobble in place
     if (stage === 'egg') {
-      root.position.set(posRef.current.x, 0.28, posRef.current.z);
+      root.position.set(posRef.current.x, 0.3, posRef.current.z);
       root.rotation.z = Math.sin(t * 3.5) * 0.12;
+      if (positionRef) positionRef.current.copy(root.position);
       return;
     }
 
-    // Autonomous roaming AI
     let moving = false;
-    if (!isSleeping && !isCucumber) {
+    if (!isSleeping && !isCucumber && !isPetting) {
       const dist = posRef.current.distanceTo(targetRef.current);
       if (dist < 0.08) {
         waitTimerRef.current -= dt;
         if (waitTimerRef.current <= 0) {
-          // Pick a new random point within safe floor bounds
           const nx = (Math.random() * 2 - 1) * bounds[0];
           const nz = (Math.random() * 2 - 1) * bounds[1];
           targetRef.current.set(nx, 0, nz);
-          waitTimerRef.current = 2.0 + Math.random() * 2.8;
+          waitTimerRef.current = 2.0 + Math.random() * 2.5;
         }
       } else {
-        // Pause briefly if very close to another cat
         const nearOther = otherPositions.some(
-          ([ox, oz]) => Math.hypot(ox - posRef.current.x, oz - posRef.current.z) < 0.55
+          ([ox, oz]) => Math.hypot(ox - posRef.current.x, oz - posRef.current.z) < 0.58
         );
-        if (!nearOther || dist > 0.8) {
+        if (!nearOther || dist > 0.85) {
           moving = true;
           const dir = targetRef.current.clone().sub(posRef.current).normalize();
-          const speed = isMunchkin ? 0.72 : 0.62;
+          const speed = isMunchkin ? 0.68 : 0.58;
           posRef.current.addScaledVector(dir, speed * dt);
 
           const desiredYaw = Math.atan2(dir.x, dir.z);
@@ -147,36 +197,39 @@ export const Cat3D: React.FC<Cat3DProps> = ({
       }
     }
 
-    // Vertical shock bounce or catnip spin
     let jumpY = 0;
-    if (isCucumber) {
-      jumpY = Math.abs(Math.sin(t * 10)) * 0.42;
-    }
-    if (isCatnip) {
-      root.rotation.y += dt * 6;
-    }
+    if (isCucumber) jumpY = Math.abs(Math.sin(t * 10)) * 0.42;
+    if (isCatnip) root.rotation.y += dt * 6;
 
     root.position.set(posRef.current.x, jumpY, posRef.current.z);
+    if (positionRef) positionRef.current.copy(root.position);
 
-    // Breathing / Sleeping / Walking animations
     if (isSleeping) {
       bodyG.rotation.z = Math.PI / 2.2;
-      bodyG.position.y = 0.2;
+      bodyG.position.y = 0.18;
     } else {
       bodyG.rotation.z = moving && isMunchkin ? Math.sin(t * 12) * 0.09 : 0;
       bodyG.position.y = moving ? Math.abs(Math.sin(t * 10)) * 0.03 : Math.sin(t * 2.5) * 0.015;
     }
 
+    // Affectionate head tilt during petting
+    if (headG) {
+      const targetTilt = isPetting ? Math.sin(t * 4) * 0.15 + 0.12 : 0;
+      headG.rotation.z += (targetTilt - headG.rotation.z) * Math.min(1, dt * 8);
+    }
+
     // 4-leg swing
-    const swing = moving ? Math.sin(t * 11) * 0.45 : 0;
+    const swing = moving ? Math.sin(t * 11) * 0.48 : 0;
     if (legFLRef.current) legFLRef.current.rotation.x = swing;
     if (legBRRef.current) legBRRef.current.rotation.x = swing;
     if (legFRRef.current) legFRRef.current.rotation.x = -swing;
     if (legBLRef.current) legBLRef.current.rotation.x = -swing;
 
-    // Tail wag
+    // Rapid excited tail wag when petting
     if (tailRef.current) {
-      tailRef.current.rotation.z = Math.sin(t * (moving ? 8 : 3)) * 0.28;
+      tailRef.current.rotation.z = isPetting
+        ? Math.sin(t * 15) * 0.7
+        : Math.sin(t * (moving ? 8 : 3)) * 0.28;
     }
   });
 
@@ -188,175 +241,227 @@ export const Cat3D: React.FC<Cat3DProps> = ({
     <group
       ref={rootRef}
       scale={[stageScale, stageScale, stageScale]}
-      onClick={(e) => {
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerOver={(e) => {
         e.stopPropagation();
-        onClick?.();
+        document.body.style.cursor = 'pointer';
+      }}
+      onPointerOut={() => {
+        document.body.style.cursor = 'auto';
       }}
     >
-      {/* Floating Nameplate & Status Bubble */}
-      <Html position={[0, stage === 'egg' ? 0.72 : 1.15, 0]} center distanceFactor={6}>
+      {/* 3D Extruded Pink Heart Particles */}
+      <HeartParticles3D burstTrigger={heartBurst} originY={1.3} />
+
+      {/* Mini Frosted Capsule Nameplate (high above head, never blocks face) */}
+      <Html position={[0, stage === 'egg' ? 0.95 : 1.65, 0]} center distanceFactor={6}>
         <div className="pointer-events-none select-none flex flex-col items-center gap-0.5 whitespace-nowrap">
           {bubbleText && (
-            <div className="px-2 py-0.5 rounded-full bg-[#fffdf5] border border-[#203018] text-[#203018] text-[10px] font-black shadow">
+            <div className="px-2 py-0.5 rounded-full bg-white/90 text-stone-800 text-[10px] font-bold shadow-sm backdrop-blur-sm border border-stone-300">
               {bubbleText}
             </div>
           )}
           {isSleeping && (
-            <div className="text-[11px] font-black text-amber-200 animate-bounce">Zzz...</div>
+            <div className="text-[10px] font-black text-amber-200 animate-bounce">Zzz</div>
           )}
-          <div className="px-1.5 py-0.5 rounded bg-[#203018]/85 text-[#f3ebd8] text-[9px] font-black">
-            {name}・{BREED_MAP[breed]?.shortName}
+          <div className="text-[10px] px-2 py-0.5 rounded-full bg-white/85 text-stone-800 shadow-sm backdrop-blur-sm font-bold">
+            {name} · {BREED_MAP[breed]?.shortName}
           </div>
         </div>
       </Html>
 
       {stage === 'egg' ? (
         <mesh castShadow>
-          <sphereGeometry args={[0.28, 16, 16]} />
-          <meshStandardMaterial color={pal.belly} roughness={0.6} />
+          <sphereGeometry args={[0.28, 24, 24]} />
+          <meshStandardMaterial color={pal.belly} roughness={0.85} metalness={0.02} />
         </mesh>
       ) : (
         <group ref={bodyGroupRef}>
-          {/* Torso */}
+          {/* Compact Chibi Torso (1.3:1 head-to-body ratio) */}
           <RoundedBox
-            args={[isPancake ? 0.68 : 0.46, isPancake ? 0.26 : 0.36, isPancake ? 0.72 : 0.62]}
-            radius={0.12}
-            position={[0, legHeight + (isPancake ? 0.13 : 0.18), 0]}
+            args={[isPancake ? 0.56 : 0.38, isPancake ? 0.22 : 0.3, isPancake ? 0.58 : 0.46]}
+            radius={0.13}
+            position={[0, legHeight + (isPancake ? 0.11 : 0.15), 0]}
             castShadow
             receiveShadow
           >
             <meshStandardMaterial
               color={bodyColor}
               transparent={isGhost}
-              opacity={isGhost ? 0.6 : 1}
-              roughness={0.75}
+              opacity={isGhost ? 0.62 : 1}
+              roughness={0.85}
+              metalness={0.02}
             />
           </RoundedBox>
 
-          {/* Belly patch */}
-          <RoundedBox
-            args={[0.3, 0.22, 0.42]}
-            radius={0.08}
-            position={[0, legHeight + 0.14, 0.08]}
-          >
-            <meshStandardMaterial color={pal.belly} roughness={0.8} />
-          </RoundedBox>
+          {/* Soft Belly */}
+          <mesh position={[0, legHeight + 0.13, 0.08]} scale={[1, 0.85, 1.15]}>
+            <sphereGeometry args={[0.16, 18, 18]} />
+            <meshStandardMaterial color={pal.belly} roughness={0.88} metalness={0.02} />
+          </mesh>
 
-          {/* Ragdoll fluffy neck ruff */}
+          {/* Ragdoll Fluffy Neck Ruff */}
           {isRagdoll && (
-            <mesh position={[0, legHeight + 0.28, 0.22]} castShadow>
-              <sphereGeometry args={[0.24, 14, 14]} />
+            <mesh position={[0, legHeight + 0.26, 0.18]} castShadow>
+              <sphereGeometry args={[0.22, 20, 20]} />
               <meshStandardMaterial color="#ffffff" roughness={0.9} />
             </mesh>
           )}
 
-          {/* Orange tabby stripes or Calico patch */}
+          {/* Orange Tabby Stripes / Calico Patches */}
           {breed === 'orange_tabby' && (
-            <mesh position={[0, legHeight + 0.36, -0.04]}>
-              <boxGeometry args={[0.36, 0.04, 0.1]} />
-              <meshStandardMaterial color={pal.shade} />
-            </mesh>
+            <>
+              <mesh position={[0, legHeight + 0.3, -0.02]}>
+                <boxGeometry args={[0.3, 0.035, 0.07]} />
+                <meshStandardMaterial color={pal.shade} roughness={0.85} />
+              </mesh>
+              <mesh position={[0, legHeight + 0.29, -0.14]}>
+                <boxGeometry args={[0.26, 0.035, 0.07]} />
+                <meshStandardMaterial color={pal.shade} roughness={0.85} />
+              </mesh>
+            </>
           )}
           {breed === 'hk_stray' && variant === 'calico' && (
-            <mesh position={[0.16, legHeight + 0.24, -0.05]}>
-              <sphereGeometry args={[0.14, 10, 10]} />
-              <meshStandardMaterial color="#2d3136" />
+            <mesh position={[0.13, legHeight + 0.2, -0.04]}>
+              <sphereGeometry args={[0.12, 14, 14]} />
+              <meshStandardMaterial color="#2d3136" roughness={0.85} />
             </mesh>
           )}
 
-          {/* 4 Legs */}
-          <mesh ref={legFLRef} position={[-0.14, legHeight / 2, 0.18]} castShadow>
-            <cylinderGeometry args={[0.06, 0.055, legHeight, 10]} />
-            <meshStandardMaterial color={pal.belly} />
-          </mesh>
-          <mesh ref={legFRRef} position={[0.14, legHeight / 2, 0.18]} castShadow>
-            <cylinderGeometry args={[0.06, 0.055, legHeight, 10]} />
-            <meshStandardMaterial color={pal.belly} />
-          </mesh>
-          <mesh ref={legBLRef} position={[-0.14, legHeight / 2, -0.18]} castShadow>
-            <cylinderGeometry args={[0.06, 0.055, legHeight, 10]} />
-            <meshStandardMaterial color={pal.belly} />
-          </mesh>
-          <mesh ref={legBRRef} position={[0.14, legHeight / 2, -0.18]} castShadow>
-            <cylinderGeometry args={[0.06, 0.055, legHeight, 10]} />
-            <meshStandardMaterial color={pal.belly} />
-          </mesh>
+          {/* 4 Legs with Pink Paw Pads */}
+          {[
+            { ref: legFLRef, pos: [-0.12, legHeight / 2, 0.15] as [number, number, number] },
+            { ref: legFRRef, pos: [0.12, legHeight / 2, 0.15] as [number, number, number] },
+            { ref: legBLRef, pos: [-0.12, legHeight / 2, -0.15] as [number, number, number] },
+            { ref: legBRRef, pos: [0.12, legHeight / 2, -0.15] as [number, number, number] },
+          ].map((leg, i) => (
+            <group key={i} ref={leg.ref} position={leg.pos}>
+              <mesh castShadow>
+                <cylinderGeometry args={[0.055, 0.05, legHeight, 14]} />
+                <meshStandardMaterial color={pal.belly} roughness={0.85} />
+              </mesh>
+              <mesh position={[0, -legHeight / 2 + 0.01, 0.01]}>
+                <sphereGeometry args={[0.035, 10, 10]} />
+                <meshStandardMaterial color="#f497b6" roughness={0.8} />
+              </mesh>
+            </group>
+          ))}
 
-          {/* Tail */}
-          <group ref={tailRef} position={[0, legHeight + 0.22, -0.32]}>
-            <mesh position={[0, 0.14, -0.08]} rotation={[-0.45, 0, 0]} castShadow>
-              <cylinderGeometry args={[0.04, 0.05, 0.34, 10]} />
-              <meshStandardMaterial color={isRagdoll ? pal.shade : bodyColor} />
+          {/* Plump Wagging Tail */}
+          <group ref={tailRef} position={[0, legHeight + 0.18, -0.24]}>
+            <mesh position={[0, 0.13, -0.07]} rotation={[-0.48, 0, 0]} castShadow>
+              <capsuleGeometry args={[0.048, 0.22, 8, 12]} />
+              <meshStandardMaterial color={isRagdoll ? pal.shade : bodyColor} roughness={0.85} />
             </mesh>
           </group>
 
-          {/* Head */}
-          <group position={[0, legHeight + (isPancake ? 0.34 : 0.44), 0.26]}>
-            <RoundedBox
-              args={[isBritish ? 0.54 : 0.46, 0.4, 0.42]}
-              radius={0.14}
-              castShadow
-            >
+          {/* Chibi Big Head (1.3x body width) */}
+          <group ref={headGroupRef} position={[0, legHeight + (isPancake ? 0.34 : 0.44), 0.16]}>
+            <mesh scale={[isBritish ? 1.12 : 1.02, 0.92, 0.96]} castShadow>
+              <sphereGeometry args={[0.28, 28, 28]} />
               <meshStandardMaterial
                 color={bodyColor}
                 transparent={isGhost}
-                opacity={isGhost ? 0.6 : 1}
-                roughness={0.75}
+                opacity={isGhost ? 0.62 : 1}
+                roughness={0.85}
+                metalness={0.02}
               />
-            </RoundedBox>
+            </mesh>
 
-            {/* Ragdoll seal-point face mask */}
+            {/* Puffy Chubby Cheeks (發腮臉頰) */}
+            <mesh position={[-0.14, -0.06, 0.18]} scale={[1.1, 0.85, 0.85]}>
+              <sphereGeometry args={[isBritish ? 0.115 : 0.095, 16, 16]} />
+              <meshStandardMaterial color={bodyColor} roughness={0.85} />
+            </mesh>
+            <mesh position={[0.14, -0.06, 0.18]} scale={[1.1, 0.85, 0.85]}>
+              <sphereGeometry args={[isBritish ? 0.115 : 0.095, 16, 16]} />
+              <meshStandardMaterial color={bodyColor} roughness={0.85} />
+            </mesh>
+
+            {/* Ragdoll Seal-Point Mask */}
             {isRagdoll && (
-              <RoundedBox args={[0.3, 0.2, 0.08]} radius={0.05} position={[0, -0.02, 0.19]}>
-                <meshStandardMaterial color={pal.shade} />
-              </RoundedBox>
+              <mesh position={[0, -0.01, 0.21]} scale={[1.1, 0.78, 0.45]}>
+                <sphereGeometry args={[0.15, 18, 18]} />
+                <meshStandardMaterial color={pal.shade} roughness={0.85} />
+              </mesh>
             )}
 
-            {/* Ears */}
-            <mesh
-              position={[-0.16, 0.24, 0]}
-              rotation={[0, 0, isSphynx ? 0.32 : 0.14]}
-              castShadow
-            >
-              <coneGeometry args={[isSphynx ? 0.11 : 0.085, isSphynx ? 0.24 : 0.16, 4]} />
-              <meshStandardMaterial color={isRagdoll ? pal.shade : bodyColor} />
-            </mesh>
-            <mesh
-              position={[0.16, 0.24, 0]}
-              rotation={[0, 0, isSphynx ? -0.32 : -0.14]}
-              castShadow
-            >
-              <coneGeometry args={[isSphynx ? 0.11 : 0.085, isSphynx ? 0.24 : 0.16, 4]} />
-              <meshStandardMaterial color={isRagdoll ? pal.shade : bodyColor} />
+            {/* Ears + Pink Inner Ear */}
+            {[-1, 1].map((side) => (
+              <group
+                key={side}
+                position={[side * 0.17, 0.22, 0]}
+                rotation={[0, 0, -side * (isSphynx ? 0.38 : 0.18)]}
+              >
+                <mesh castShadow>
+                  <coneGeometry args={[isSphynx ? 0.11 : 0.085, isSphynx ? 0.24 : 0.17, 14]} />
+                  <meshStandardMaterial color={isRagdoll ? pal.shade : bodyColor} roughness={0.85} />
+                </mesh>
+                <mesh position={[0, -0.01, 0.032]}>
+                  <coneGeometry args={[isSphynx ? 0.068 : 0.05, isSphynx ? 0.16 : 0.11, 10]} />
+                  <meshStandardMaterial color={pal.earInner} roughness={0.85} />
+                </mesh>
+              </group>
+            ))}
+
+            {/* Eyes: Happy Squint (^ ^) when Petting vs Soulful Sparkling Eyes */}
+            {isPetting ? (
+              <>
+                <mesh position={[-0.1, 0.03, 0.25]} rotation={[0, 0, 0.25]}>
+                  <torusGeometry args={[0.042, 0.012, 8, 16, Math.PI]} />
+                  <meshStandardMaterial color="#203018" />
+                </mesh>
+                <mesh position={[0.1, 0.03, 0.25]} rotation={[0, 0, -0.25]}>
+                  <torusGeometry args={[0.042, 0.012, 8, 16, Math.PI]} />
+                  <meshStandardMaterial color="#203018" />
+                </mesh>
+              </>
+            ) : (
+              [-1, 1].map((side) => (
+                <group key={side} position={[side * 0.1, 0.03, 0.24]}>
+                  {/* Iris */}
+                  <mesh>
+                    <sphereGeometry args={[0.05, 14, 14]} />
+                    <meshStandardMaterial color={pal.eye} roughness={0.35} />
+                  </mesh>
+                  {/* Pupil */}
+                  <mesh position={[0, 0, 0.032]}>
+                    <sphereGeometry args={[0.03, 12, 12]} />
+                    <meshStandardMaterial color="#111111" roughness={0.2} />
+                  </mesh>
+                  {/* Emissive White Soul Highlight */}
+                  <mesh position={[0.015, 0.016, 0.052]}>
+                    <sphereGeometry args={[0.013, 8, 8]} />
+                    <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={1.2} />
+                  </mesh>
+                </group>
+              ))
+            )}
+
+            {/* Pink Inverted-Triangle Nose */}
+            <mesh position={[0, -0.04, 0.265]} rotation={[Math.PI, 0, 0]}>
+              <coneGeometry args={[0.028, 0.032, 3]} />
+              <meshStandardMaterial color="#f27a96" roughness={0.7} />
             </mesh>
 
-            {/* Eyes */}
-            <mesh position={[-0.1, 0.03, 0.21]}>
-              <sphereGeometry args={[0.045, 10, 10]} />
-              <meshStandardMaterial color={pal.eye} />
-            </mesh>
-            <mesh position={[0.1, 0.03, 0.21]}>
-              <sphereGeometry args={[0.045, 10, 10]} />
-              <meshStandardMaterial color={pal.eye} />
-            </mesh>
-            <mesh position={[-0.1, 0.03, 0.245]}>
-              <sphereGeometry args={[0.022, 8, 8]} />
-              <meshStandardMaterial color="#111111" />
-            </mesh>
-            <mesh position={[0.1, 0.03, 0.245]}>
-              <sphereGeometry args={[0.022, 8, 8]} />
-              <meshStandardMaterial color="#111111" />
-            </mesh>
+            {/* 2 Fine 3D Whiskers per Side */}
+            {[-1, 1].map((side) => (
+              <group key={side} position={[side * 0.2, -0.05, 0.21]}>
+                <mesh rotation={[0, 0, side * 0.12]}>
+                  <boxGeometry args={[0.14, 0.006, 0.006]} />
+                  <meshStandardMaterial color="#ffffff" />
+                </mesh>
+                <mesh position={[0, -0.025, 0]} rotation={[0, 0, -side * 0.1]}>
+                  <boxGeometry args={[0.13, 0.006, 0.006]} />
+                  <meshStandardMaterial color="#ffffff" />
+                </mesh>
+              </group>
+            ))}
 
-            {/* Pink Nose */}
-            <mesh position={[0, -0.04, 0.22]}>
-              <sphereGeometry args={[0.03, 8, 8]} />
-              <meshStandardMaterial color="#e57d8a" />
-            </mesh>
-
-            {/* King Crown or Mini Crown */}
+            {/* King / Mini Crown */}
             {(isKing || equippedItem === 'crown_mini') && (
-              <mesh position={[0, 0.26, 0]} castShadow>
+              <mesh position={[0, 0.28, 0]} castShadow>
                 <cylinderGeometry args={[0.11, 0.08, 0.1, 6]} />
                 <meshStandardMaterial color="#f7c833" metalness={0.4} roughness={0.3} />
               </mesh>
@@ -364,7 +469,7 @@ export const Cat3D: React.FC<Cat3DProps> = ({
 
             {/* Sunglasses / Star Glasses */}
             {(equippedItem === 'sunglasses' || equippedItem === 'star_glasses') && (
-              <group position={[0, 0.03, 0.24]}>
+              <group position={[0, 0.03, 0.28]}>
                 <mesh position={[-0.1, 0, 0]}>
                   <boxGeometry args={[0.13, 0.08, 0.03]} />
                   <meshStandardMaterial color={equippedItem === 'star_glasses' ? '#f7c833' : '#141414'} />
@@ -380,44 +485,41 @@ export const Cat3D: React.FC<Cat3DProps> = ({
               </group>
             )}
 
-            {/* Fish Headband */}
             {equippedItem === 'fish_headband' && (
-              <mesh position={[0, 0.23, 0.04]} rotation={[0, 0, 0.15]}>
+              <mesh position={[0, 0.26, 0.04]} rotation={[0, 0, 0.15]}>
                 <boxGeometry args={[0.22, 0.07, 0.07]} />
                 <meshStandardMaterial color="#5998c5" />
               </mesh>
             )}
 
-            {/* Detective Hat */}
             {equippedItem === 'detective_hat' && (
-              <group position={[0, 0.22, 0]}>
+              <group position={[0, 0.25, 0]}>
                 <mesh>
-                  <cylinderGeometry args={[0.22, 0.22, 0.03, 12]} />
+                  <cylinderGeometry args={[0.22, 0.22, 0.03, 14]} />
                   <meshStandardMaterial color="#70533b" />
                 </mesh>
                 <mesh position={[0, 0.07, 0]}>
-                  <cylinderGeometry args={[0.14, 0.15, 0.12, 12]} />
+                  <cylinderGeometry args={[0.14, 0.15, 0.12, 14]} />
                   <meshStandardMaterial color="#8d6a4c" />
                 </mesh>
               </group>
             )}
 
-            {/* RWB Scarf / Bowtie / Bell */}
             {equippedItem === 'rwb_scarf' && (
-              <mesh position={[0, -0.19, 0.02]}>
-                <cylinderGeometry args={[0.19, 0.2, 0.07, 12]} />
+              <mesh position={[0, -0.22, 0.02]}>
+                <cylinderGeometry args={[0.18, 0.19, 0.07, 14]} />
                 <meshStandardMaterial color="#d93838" />
               </mesh>
             )}
             {equippedItem === 'bowtie' && (
-              <mesh position={[0, -0.18, 0.16]}>
+              <mesh position={[0, -0.2, 0.16]}>
                 <boxGeometry args={[0.16, 0.07, 0.05]} />
                 <meshStandardMaterial color="#d63f3f" />
               </mesh>
             )}
             {equippedItem === 'bell' && (
-              <mesh position={[0, -0.18, 0.17]}>
-                <sphereGeometry args={[0.045, 10, 10]} />
+              <mesh position={[0, -0.2, 0.17]}>
+                <sphereGeometry args={[0.045, 12, 12]} />
                 <meshStandardMaterial color="#f5c527" metalness={0.5} roughness={0.2} />
               </mesh>
             )}

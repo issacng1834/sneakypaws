@@ -91,7 +91,7 @@ export const HandheldShell: React.FC<HandheldShellProps> = ({
         {/* LCD Bezel */}
         <div className="rounded-2xl bg-[#4b4741] border-4 border-[#3a342c] p-2.5 sm:p-3">
           {/* Olive/Sage Pixel LCD Screen */}
-          <div className="rounded-lg bg-[#c7d3a8] lcd-grid border-2 border-[#203018] min-h-[450px] max-h-[540px] overflow-y-auto p-2.5 flex flex-col justify-between relative">
+          <div className="rounded-lg bg-[#c7d3a8] lcd-grid border-2 border-[#203018] h-[500px] sm:h-[520px] overflow-y-auto p-2 flex flex-col relative">
             {children}
           </div>
         </div>

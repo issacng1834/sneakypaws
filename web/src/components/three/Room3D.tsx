@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, RoundedBox } from '@react-three/drei';
+import { ContactShadows, OrbitControls, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { Cat, Playdate, RoomEvent } from '@/lib/types';
 import { Cat3D } from './Cat3D';
 
@@ -15,20 +16,50 @@ interface Room3DProps {
   scoopEvent?: RoomEvent;
   isSleeping?: boolean;
   effectiveVisual?: string | null;
-  onCatClick: () => void;
+  onPet?: () => void;
   onVisitorClick?: (ev: RoomEvent) => void;
   onScoopPoop: () => void;
   onFeedKibble: () => void;
   onInteractFurniture?: (id: string) => void;
 }
 
+const CameraRig: React.FC<{
+  followCat: boolean;
+  catPosRef: React.MutableRefObject<THREE.Vector3>;
+}> = ({ followCat, catPosRef }) => {
+  const controlsRef = useRef<OrbitControlsImpl>(null);
+
+  useFrame((_, delta) => {
+    const ctrl = controlsRef.current;
+    if (!ctrl) return;
+    const goal = followCat
+      ? new THREE.Vector3(catPosRef.current.x, 0.45, catPosRef.current.z)
+      : new THREE.Vector3(0, 0.4, 0);
+    ctrl.target.lerp(goal, Math.min(1, delta * 4.5));
+    ctrl.update();
+  });
+
+  return (
+    <OrbitControls
+      ref={controlsRef}
+      enablePan={false}
+      minDistance={2.2}
+      maxDistance={6.8}
+      minPolarAngle={Math.PI / 6}
+      maxPolarAngle={Math.PI / 2.2}
+      minAzimuthAngle={-Math.PI / 3}
+      maxAzimuthAngle={Math.PI / 3}
+    />
+  );
+};
+
 const RainParticles: React.FC = () => {
   const groupRef = useRef<THREE.Group>(null);
   const drops = useMemo(
     () =>
       Array.from({ length: 14 }, (_, i) => ({
-        x: -0.6 + (i % 5) * 0.3,
-        y: 1.5 + (i % 3) * 0.4,
+        x: -0.5 + (i % 5) * 0.25,
+        y: 1.4 + (i % 3) * 0.35,
       })),
     []
   );
@@ -36,11 +67,11 @@ const RainParticles: React.FC = () => {
     if (!groupRef.current) return;
     groupRef.current.children.forEach((c) => {
       c.position.y -= delta * 2.2;
-      if (c.position.y < 0.8) c.position.y = 2.4;
+      if (c.position.y < 0.85) c.position.y = 2.1;
     });
   });
   return (
-    <group ref={groupRef} position={[-0.7, 0, -2.02]}>
+    <group ref={groupRef} position={[0.1, 0, -2.02]}>
       {drops.map((d, idx) => (
         <mesh key={idx} position={[d.x, d.y, 0]}>
           <boxGeometry args={[0.02, 0.12, 0.02]} />
@@ -59,8 +90,8 @@ const SpinningFan: React.FC = () => {
   return (
     <group position={[1.45, 0, -1.4]}>
       <mesh position={[0, 0.25, 0]} castShadow>
-        <cylinderGeometry args={[0.04, 0.06, 0.5, 8]} />
-        <meshStandardMaterial color="#457b9d" />
+        <cylinderGeometry args={[0.04, 0.06, 0.5, 10]} />
+        <meshStandardMaterial color="#457b9d" roughness={0.6} />
       </mesh>
       <group ref={bladeRef} position={[0, 0.52, 0.06]}>
         <mesh>
@@ -80,16 +111,14 @@ const VibratingFridge: React.FC<{ vibrating: boolean }> = ({ vibrating }) => {
   const ref = useRef<THREE.Group>(null);
   useFrame((state) => {
     if (!ref.current) return;
-    if (vibrating) {
-      ref.current.position.x = -1.55 + Math.sin(state.clock.elapsedTime * 35) * 0.03;
-    } else {
-      ref.current.position.x = -1.55;
-    }
+    ref.current.position.x = vibrating
+      ? -1.55 + Math.sin(state.clock.elapsedTime * 35) * 0.03
+      : -1.55;
   });
   return (
     <group ref={ref} position={[-1.55, 0.7, -1.45]}>
-      <RoundedBox args={[0.68, 1.4, 0.62]} radius={0.05} castShadow receiveShadow>
-        <meshStandardMaterial color={vibrating ? '#ffb4a2' : '#e5e5e5'} roughness={0.4} />
+      <RoundedBox args={[0.68, 1.4, 0.62]} radius={0.06} castShadow receiveShadow>
+        <meshStandardMaterial color={vibrating ? '#ffb4a2' : '#f1f0ea'} roughness={0.5} />
       </RoundedBox>
       <mesh position={[0.24, 0.2, 0.32]}>
         <boxGeometry args={[0.04, 0.35, 0.04]} />
@@ -107,12 +136,15 @@ export const Room3D: React.FC<Room3DProps> = ({
   scoopEvent,
   isSleeping = false,
   effectiveVisual = null,
-  onCatClick,
+  onPet,
   onVisitorClick,
   onScoopPoop,
   onFeedKibble,
   onInteractFurniture,
 }) => {
+  const [followCat, setFollowCat] = useState(true);
+  const catPosRef = useRef(new THREE.Vector3(0, 0, 0.2));
+
   const { period, isRainy } = useMemo(() => {
     const h = new Date().getHours();
     const p: 'day' | 'sunset' | 'night' =
@@ -120,60 +152,114 @@ export const Room3D: React.FC<Room3DProps> = ({
     return { period: p, isRainy: (h + new Date().getDate()) % 3 === 0 };
   }, []);
 
-  const wallColor = period === 'day' ? '#e6dec8' : period === 'sunset' ? '#e6b89c' : '#4a5568';
+  const bgFogColor =
+    period === 'day' ? '#dfe8cc' : period === 'sunset' ? '#e8c4a2' : '#1d2533';
+  const wallUpper = period === 'day' ? '#f5efe0' : period === 'sunset' ? '#ecc7a8' : '#3d4859';
+  const wallLower = period === 'day' ? '#d9cbb3' : period === 'sunset' ? '#c99f7d' : '#2c3545';
   const skyColor = period === 'day' ? '#8ecae6' : period === 'sunset' ? '#f4a261' : '#1b263b';
-  const ambientIntensity = period === 'day' ? 0.85 : period === 'sunset' ? 0.65 : 0.42;
 
   const visitorEv = thiefEvent || scoopEvent;
 
   return (
-    <div className="w-full h-full min-h-[215px] rounded overflow-hidden">
+    <div className="relative w-full h-full">
+      {/* Follow / Overview Camera Toggle */}
+      <button
+        type="button"
+        onClick={() => setFollowCat((f) => !f)}
+        className="absolute bottom-1.5 left-1.5 z-20 px-2 py-0.5 rounded-full bg-white/85 text-stone-800 text-[10px] font-black shadow-sm backdrop-blur-sm border border-stone-300"
+      >
+        {followCat ? '🎯 跟隨主子' : '🗺️ 全景'}
+      </button>
+
       <Canvas
         shadows
         dpr={[1, 1.75]}
-        camera={{ position: [4.9, 4.5, 4.9], fov: 36 }}
+        camera={{ position: [2.6, 2.3, 2.9], fov: 38 }}
       >
-        <color attach="background" args={[period === 'night' ? '#1c2430' : '#b8c796']} />
-        <ambientLight intensity={ambientIntensity} />
+        <color attach="background" args={[bgFogColor]} />
+        <fog attach="fog" args={[bgFogColor, 6.5, 13.5]} />
+
+        {/* Warm Animal Crossing Lighting */}
+        <hemisphereLight args={['#fff8e7', '#a3b18a', period === 'night' ? 0.45 : 0.85]} />
         <directionalLight
           position={[4, 7, 4]}
-          intensity={period === 'night' ? 0.55 : 1.15}
-          color={period === 'sunset' ? '#ffd1a3' : '#ffffff'}
+          intensity={period === 'night' ? 0.45 : 1.05}
+          color={period === 'sunset' ? '#ffd1a3' : '#fffaf0'}
           castShadow
           shadow-mapSize-width={512}
           shadow-mapSize-height={512}
         />
+        {/* Rim Light */}
+        <directionalLight position={[-4, 3, -3]} intensity={0.45} color="#cde7ff" />
 
         {period === 'night' && (
-          <pointLight position={[1.5, 1.2, 1.2]} intensity={2.2} distance={4.5} color="#ffdf73" />
+          <pointLight position={[1.5, 1.2, -1.2]} intensity={2.4} distance={5} color="#ffdf73" />
         )}
 
-        {/* Isometric Floor */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-          <boxGeometry args={[4.2, 4.2, 0.16]} />
-          <meshStandardMaterial color="#d4a373" roughness={0.85} />
+        {/* Expanded Soft Surrounding Ground */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.09, 0]} receiveShadow>
+          <circleGeometry args={[11, 32]} />
+          <meshStandardMaterial color={bgFogColor} roughness={1} />
         </mesh>
 
-        {/* Back Wall & Left Wall */}
-        <mesh position={[0, 1.15, -2.02]} receiveShadow>
-          <boxGeometry args={[4.2, 2.3, 0.12]} />
-          <meshStandardMaterial color={wallColor} roughness={0.9} />
-        </mesh>
-        <mesh position={[-2.02, 1.15, 0]} receiveShadow>
-          <boxGeometry args={[0.12, 2.3, 4.2]} />
-          <meshStandardMaterial color={wallColor} roughness={0.9} />
-        </mesh>
+        {/* Warm Plank Wood Floor */}
+        <RoundedBox args={[4.2, 0.16, 4.2]} radius={0.05} position={[0, -0.08, 0]} receiveShadow>
+          <meshStandardMaterial color="#d8a878" roughness={0.85} />
+        </RoundedBox>
+        {[-1.4, -0.7, 0, 0.7, 1.4].map((z, i) => (
+          <mesh key={i} position={[0, 0.002, z]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[4.1, 0.02]} />
+            <meshBasicMaterial color="#b88656" />
+          </mesh>
+        ))}
 
-        {/* 3D Window */}
-        <group position={[0.1, 1.35, -1.94]}>
+        {/* Two-Tone Walls + Baseboard Trim */}
+        <group position={[0, 0, -2.04]}>
+          <mesh position={[0, 1.45, 0]} receiveShadow>
+            <boxGeometry args={[4.2, 1.7, 0.12]} />
+            <meshStandardMaterial color={wallUpper} roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 0.35, 0]} receiveShadow>
+            <boxGeometry args={[4.2, 0.7, 0.12]} />
+            <meshStandardMaterial color={wallLower} roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 0.06, 0.07]}>
+            <boxGeometry args={[4.2, 0.12, 0.04]} />
+            <meshStandardMaterial color="#ffffff" roughness={0.8} />
+          </mesh>
+        </group>
+
+        <group position={[-2.04, 0, 0]}>
+          <mesh position={[0, 1.45, 0]} receiveShadow>
+            <boxGeometry args={[0.12, 1.7, 4.2]} />
+            <meshStandardMaterial color={wallUpper} roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 0.35, 0]} receiveShadow>
+            <boxGeometry args={[0.12, 0.7, 4.2]} />
+            <meshStandardMaterial color={wallLower} roughness={0.9} />
+          </mesh>
+          <mesh position={[0.07, 0.06, 0]}>
+            <boxGeometry args={[0.04, 0.12, 4.2]} />
+            <meshStandardMaterial color="#ffffff" roughness={0.8} />
+          </mesh>
+        </group>
+
+        {/* Framed Window + Soft Light Shaft */}
+        <group position={[0.1, 1.38, -1.96]}>
           <mesh>
             <boxGeometry args={[1.25, 0.9, 0.05]} />
-            <meshStandardMaterial color="#5c4033" />
+            <meshStandardMaterial color="#6e4f3a" roughness={0.8} />
           </mesh>
           <mesh position={[0, 0, 0.02]}>
             <boxGeometry args={[1.08, 0.74, 0.04]} />
             <meshBasicMaterial color={skyColor} />
           </mesh>
+          {period === 'day' && (
+            <mesh position={[0, -0.55, 0.65]} rotation={[-0.6, 0, 0]}>
+              <planeGeometry args={[1.05, 1.5]} />
+              <meshBasicMaterial color="#fff8d6" transparent opacity={0.14} side={THREE.DoubleSide} />
+            </mesh>
+          )}
         </group>
         {isRainy && <RainParticles />}
 
@@ -181,61 +267,64 @@ export const Room3D: React.FC<Room3DProps> = ({
         {period === 'night' && (
           <group position={[1.65, 0, -1.65]}>
             <mesh position={[0, 0.25, 0]}>
-              <cylinderGeometry args={[0.04, 0.08, 0.5, 8]} />
+              <cylinderGeometry args={[0.04, 0.08, 0.5, 10]} />
               <meshStandardMaterial color="#3a342c" />
             </mesh>
             <mesh position={[0, 0.55, 0]}>
-              <coneGeometry args={[0.2, 0.24, 10]} />
-              <meshStandardMaterial color="#ffdf73" emissive="#ffdf73" emissiveIntensity={0.6} />
+              <coneGeometry args={[0.2, 0.24, 12]} />
+              <meshStandardMaterial color="#ffdf73" emissive="#ffdf73" emissiveIntensity={0.65} />
             </mesh>
           </group>
         )}
 
-        {/* Vibrating Fridge */}
         <VibratingFridge vibrating={Boolean(thiefEvent)} />
 
-        {/* Interactive Food Bowl */}
+        {/* Cute Fish-Shaped Food Bowl */}
         <group
-          position={[-0.9, 0.08, 1.45]}
+          position={[-0.9, 0.07, 1.38]}
           onClick={(e) => {
             e.stopPropagation();
             onFeedKibble();
           }}
         >
           <mesh castShadow>
-            <cylinderGeometry args={[0.26, 0.3, 0.14, 14]} />
-            <meshStandardMaterial color="#e06d53" />
+            <cylinderGeometry args={[0.25, 0.29, 0.13, 18]} />
+            <meshStandardMaterial color="#f07b5e" roughness={0.6} />
           </mesh>
-          <mesh position={[0, 0.06, 0]}>
-            <cylinderGeometry args={[0.2, 0.2, 0.04, 12]} />
-            <meshStandardMaterial color="#8d5524" />
+          <mesh position={[0.26, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <coneGeometry args={[0.11, 0.14, 3]} />
+            <meshStandardMaterial color="#f07b5e" roughness={0.6} />
+          </mesh>
+          <mesh position={[0, 0.055, 0]}>
+            <cylinderGeometry args={[0.19, 0.19, 0.04, 14]} />
+            <meshStandardMaterial color="#8d5524" roughness={0.9} />
           </mesh>
         </group>
 
-        {/* Interactive Litter Box + 3D Poops */}
+        {/* Litter Box + 3D Poops */}
         <group
-          position={[1.38, 0.1, 1.38]}
+          position={[1.38, 0.09, 1.38]}
           onClick={(e) => {
             e.stopPropagation();
             onScoopPoop();
           }}
         >
-          <RoundedBox args={[0.85, 0.2, 0.68]} radius={0.04} castShadow receiveShadow>
-            <meshStandardMaterial color="#90e0ef" />
+          <RoundedBox args={[0.85, 0.18, 0.68]} radius={0.05} castShadow receiveShadow>
+            <meshStandardMaterial color="#90e0ef" roughness={0.6} />
           </RoundedBox>
-          <mesh position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.08, 0]}>
             <boxGeometry args={[0.72, 0.04, 0.56]} />
-            <meshStandardMaterial color="#e9edc9" />
+            <meshStandardMaterial color="#e9edc9" roughness={0.95} />
           </mesh>
           {Array.from({ length: Math.min(4, cat.poop_count) }).map((_, i) => (
-            <mesh key={i} position={[-0.2 + i * 0.13, 0.15, (i % 2) * 0.12 - 0.06]} castShadow>
-              <sphereGeometry args={[0.06, 8, 8]} />
-              <meshStandardMaterial color="#6b4226" />
+            <mesh key={i} position={[-0.2 + i * 0.13, 0.14, (i % 2) * 0.12 - 0.06]} castShadow>
+              <sphereGeometry args={[0.06, 10, 10]} />
+              <meshStandardMaterial color="#6b4226" roughness={0.9} />
             </mesh>
           ))}
         </group>
 
-        {/* Equipped 3D Furniture */}
+        {/* Detailed Cardboard Box (tape strip + scratch marks) */}
         {furniture.includes('cardboard_box') && (
           <group
             position={[-1.4, 0.24, 0.45]}
@@ -245,11 +334,20 @@ export const Room3D: React.FC<Room3DProps> = ({
             }}
           >
             <RoundedBox args={[0.64, 0.48, 0.64]} radius={0.03} castShadow receiveShadow>
-              <meshStandardMaterial color="#d9ab73" />
+              <meshStandardMaterial color="#d9ab73" roughness={0.9} />
             </RoundedBox>
+            <mesh position={[0, 0.245, 0]}>
+              <boxGeometry args={[0.64, 0.015, 0.12]} />
+              <meshStandardMaterial color="#e9d8a6" roughness={0.4} />
+            </mesh>
+            <mesh position={[0.325, 0.02, 0.06]} rotation={[0, 0, 0.2]}>
+              <boxGeometry args={[0.01, 0.18, 0.02]} />
+              <meshStandardMaterial color="#8c5e35" />
+            </mesh>
           </group>
         )}
 
+        {/* Multi-Tier Sisal Cat Tree */}
         {furniture.includes('cat_tree') && (
           <group
             position={[-1.45, 0, -0.45]}
@@ -258,20 +356,23 @@ export const Room3D: React.FC<Room3DProps> = ({
               onInteractFurniture?.('cat_tree');
             }}
           >
+            <RoundedBox args={[0.68, 0.08, 0.68]} radius={0.03} position={[0, 0.04, 0]} castShadow>
+              <meshStandardMaterial color="#e6ccb2" roughness={0.9} />
+            </RoundedBox>
             <mesh position={[0, 0.5, 0]} castShadow>
-              <cylinderGeometry args={[0.1, 0.1, 1.0, 10]} />
-              <meshStandardMaterial color="#c2955e" />
+              <cylinderGeometry args={[0.09, 0.09, 0.92, 12]} />
+              <meshStandardMaterial color="#c2955e" roughness={0.95} />
             </mesh>
-            <RoundedBox args={[0.65, 0.1, 0.65]} radius={0.03} position={[0, 1.0, 0]} castShadow>
-              <meshStandardMaterial color="#a47148" />
+            <RoundedBox args={[0.58, 0.08, 0.58]} radius={0.03} position={[0, 0.98, 0]} castShadow>
+              <meshStandardMaterial color="#ede0d4" roughness={0.9} />
             </RoundedBox>
           </group>
         )}
 
         {furniture.includes('lucky_cat') && (
           <mesh position={[1.45, 0.22, -0.6]} castShadow>
-            <cylinderGeometry args={[0.16, 0.2, 0.42, 12]} />
-            <meshStandardMaterial color="#f7c833" metalness={0.3} roughness={0.4} />
+            <cylinderGeometry args={[0.16, 0.2, 0.42, 14]} />
+            <meshStandardMaterial color="#f7c833" metalness={0.25} roughness={0.4} />
           </mesh>
         )}
 
@@ -280,11 +381,13 @@ export const Room3D: React.FC<Room3DProps> = ({
         {furniture.includes('neon_sign') && (
           <mesh position={[1.25, 1.65, -1.94]}>
             <boxGeometry args={[0.75, 0.35, 0.06]} />
-            <meshStandardMaterial color="#1e1b2e" emissive="#ff4ecd" emissiveIntensity={0.8} />
+            <meshStandardMaterial color="#1e1b2e" emissive="#ff4ecd" emissiveIntensity={0.85} />
           </mesh>
         )}
 
-        {/* Own Cat */}
+        <ContactShadows position={[0, 0.005, 0]} opacity={0.35} scale={6} blur={2} far={2.5} />
+
+        {/* Own Cat (Tap to Pet!) */}
         <Cat3D
           name={cat.name}
           breed={cat.breed}
@@ -294,9 +397,11 @@ export const Room3D: React.FC<Room3DProps> = ({
           equippedItem={cat.equipped_item}
           activeEffect={effectiveVisual}
           isSleeping={isSleeping}
+          isOwnCat
+          positionRef={catPosRef}
           initialPos={[0, 0, 0.2]}
-          bounds={[1.15, 1.15]}
-          onClick={onCatClick}
+          bounds={[1.1, 1.1]}
+          onPet={onPet}
         />
 
         {/* Co-op Playdate Friend Cat */}
@@ -310,11 +415,11 @@ export const Room3D: React.FC<Room3DProps> = ({
             equippedItem={activePlaydate.guest_equipped_item}
             bubbleText="寄宿玩耍中"
             initialPos={[0.9, 0, -0.5]}
-            bounds={[1.15, 1.15]}
+            bounds={[1.1, 1.1]}
           />
         )}
 
-        {/* Visitor Cat (Thief or Helper) */}
+        {/* Visitor Cat */}
         {visitorEv && (
           <Cat3D
             name={visitorEv.visitor_cat_name}
@@ -323,20 +428,12 @@ export const Room3D: React.FC<Room3DProps> = ({
             isShocked={visitorEv.event_type === 'steal_churu'}
             bubbleText={visitorEv.event_type === 'steal_churu' ? '偷食肉泥中!' : '幫手鏟屎!'}
             initialPos={[-0.8, 0, -0.8]}
-            bounds={[1.1, 1.1]}
+            bounds={[1.05, 1.05]}
             onClick={() => onVisitorClick?.(visitorEv)}
           />
         )}
 
-        <OrbitControls
-          enablePan={false}
-          minDistance={4.2}
-          maxDistance={9.0}
-          minPolarAngle={Math.PI / 6}
-          maxPolarAngle={Math.PI / 2.25}
-          minAzimuthAngle={-Math.PI / 3}
-          maxAzimuthAngle={Math.PI / 3}
-        />
+        <CameraRig followCat={followCat} catPosRef={catPosRef} />
       </Canvas>
     </div>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { downloadAccountPass } from '@/lib/accountStorage';
 import { api } from '@/lib/api';
@@ -95,6 +95,17 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   const [randomMoment, setRandomMoment] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
+  const lastPetSyncRef = useRef<number>(0);
+
+  const handlePetCat = () => {
+    const now = Date.now();
+    if (now - lastPetSyncRef.current >= 30_000) {
+      lastPetSyncRef.current = now;
+      void runAction('pet');
+    } else {
+      onNotify(`${cat.name}：呼嚕呼嚕～好舒服！（摸摸開心）`);
+    }
+  };
 
   useEffect(() => {
     const t = window.setInterval(() => setNowTick(Date.now()), 500);
@@ -358,9 +369,9 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
       </div>
 
       {/* 3D Miniature Pet Room Stage */}
-      <div className="relative flex-1 min-h-[215px] border-2 border-[#203018] rounded overflow-hidden">
+      <div className="relative flex-1 min-h-[260px] border-2 border-[#203018] rounded overflow-hidden">
         {activeHw ? (
-          <div className="w-full h-full min-h-[215px] bg-[#b8c796] flex flex-col items-center justify-center gap-2 p-3">
+          <div className="w-full h-full bg-[#b8c796] flex flex-col items-center justify-center gap-2 p-3">
             <div className="text-xs font-black">🎒 {cat.name} 出門做緊功課...</div>
             <div className="text-[10px] font-bold text-[#445a34] text-center">{activeHw.title}</div>
             <button
@@ -380,11 +391,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             scoopEvent={scoopEvent}
             isSleeping={expression === 'sleeping'}
             effectiveVisual={effectiveVisual}
-            onCatClick={() => {
-              if (cat.mood >= 70) playPurr();
-              else playMeow();
-              onNotify(`${cat.name}：喵～（${breedMeta.shortName}）`);
-            }}
+            onPet={handlePetCat}
             onVisitorClick={(ev) => {
               if (ev.event_type === 'steal_churu') {
                 playSuccess();
