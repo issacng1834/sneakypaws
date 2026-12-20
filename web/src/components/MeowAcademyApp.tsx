@@ -375,6 +375,10 @@ export const MeowAcademyApp: React.FC = () => {
           inventory={gameState.inventory}
           materials={gameState.materials || []}
           onRefreshMyState={refreshState}
+          onVisitFriend={(friendId) => {
+            showToast(`🚪 請喺串門輸入 #${friendId} 探訪佢！`);
+            setActiveTab('visit');
+          }}
         />
       )}
 

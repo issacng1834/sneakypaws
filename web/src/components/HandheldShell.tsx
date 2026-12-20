@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { APP_VERSION } from '@/config/version';
 import { playButtonBeep } from '@/lib/sound';
 
@@ -29,6 +29,26 @@ export const HandheldShell: React.FC<HandheldShellProps> = ({
   isCloud,
   onOpenAdmin,
 }) => {
+  const [tapCount, setTapCount] = useState(0);
+  const [showAdminMenu, setShowAdminMenu] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
+
+  const handleVersionTap = () => {
+    if (resetTimerRef.current) {
+      window.clearTimeout(resetTimerRef.current);
+    }
+    const next = tapCount + 1;
+    if (next >= 5) {
+      playButtonBeep();
+      setTapCount(0);
+      setShowAdminMenu(true);
+      return;
+    }
+    setTapCount(next);
+    resetTimerRef.current = window.setTimeout(() => {
+      setTapCount(0);
+    }, 2000);
+  };
   const tabs: Array<{ id: ActiveTab; label: string }> = [
     { id: 'room', label: '屋企' },
     { id: 'homework', label: '功課' },
@@ -167,20 +187,40 @@ export const HandheldShell: React.FC<HandheldShellProps> = ({
         </div>
       </div>
 
-      {/* Subtle Footer with Auto-bumped Version & Admin Toggle */}
-      <footer className="mt-2.5 flex items-center justify-center gap-3 text-[11px] font-bold text-[#9c9282]">
-        <span>SneakyPaws {APP_VERSION}</span>
-        <span>•</span>
-        <button
-          type="button"
-          onClick={() => {
-            playButtonBeep();
-            onOpenAdmin?.();
-          }}
-          className="underline decoration-dotted hover:text-[#f3ebd8] transition-colors"
+      {/* Subtle Footer with Hidden 5-Tap Admin Trigger */}
+      <footer className="mt-2.5 flex flex-col items-center justify-center gap-1.5 text-[11px] font-bold text-[#9c9282]">
+        <span
+          onClick={handleVersionTap}
+          className="select-none cursor-pointer hover:text-[#f3ebd8] transition-colors"
         >
-          Admin
-        </button>
+          SneakyPaws {APP_VERSION}
+        </span>
+
+        {showAdminMenu && (
+          <div className="flex items-center gap-2 bg-[#3a342c] border border-[#9c9282]/40 rounded-lg px-2.5 py-1 text-[10px]">
+            <button
+              type="button"
+              onClick={() => {
+                playButtonBeep();
+                onOpenAdmin?.();
+              }}
+              className="px-2 py-0.5 rounded bg-[#e06d53] text-white font-black"
+            >
+              🔐 切換系統鎖定
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playButtonBeep();
+                setShowAdminMenu(false);
+                setTapCount(0);
+              }}
+              className="px-2 py-0.5 rounded bg-[#4b4741] text-[#f3ebd8] font-black"
+            >
+              收起選單
+            </button>
+          </div>
+        )}
       </footer>
     </div>
   );

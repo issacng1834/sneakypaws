@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { downloadAccountPass } from '@/lib/accountStorage';
 import { api } from '@/lib/api';
 import { ADULT_FORM_LABELS, BREED_MAP, STAGE_LABELS } from '@/lib/gameData';
@@ -21,8 +22,16 @@ import type {
 import { CheckinModal } from './CheckinModal';
 import { DreamRunnerGame, PushCupGame, SwatFurGame } from './MiniGames';
 import { PixelCatSvg } from './PixelCatSvg';
-import { RoomBackgroundSvg } from './RoomBackgroundSvg';
 import { ShareCardGenerator } from './ShareCardGenerator';
+
+const Room3D = dynamic(() => import('./three/Room3D').then((m) => m.Room3D), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-full min-h-[215px] flex items-center justify-center bg-[#b8c796] text-xs font-black">
+      🧱 正在載入 3D 立體貓屋...
+    </div>
+  ),
+});
 import { ShopWardrobeModal } from './ShopWardrobeModal';
 import { TeaserMiniGame } from './TeaserMiniGame';
 
@@ -348,20 +357,56 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
         </div>
       </div>
 
-      {/* Pet Room Stage with Dynamic SVG Room Background */}
-      <div className="relative flex-1 min-h-[195px] border-2 border-[#203018] rounded p-2 flex flex-col items-center justify-center overflow-hidden">
-        <RoomBackgroundSvg
-          furniture={furniture}
-          onInteractFurniture={(id) => {
-            playMeow();
-            if (id === 'cardboard_box') {
-              setPeekingBox((v) => !v);
-              onNotify(peekingBox ? '貓貓從紙皮箱跳出嚟啦！' : '📦 貓貓鑽入紙皮箱只露出一對眼！');
-            } else if (id === 'cat_tree') {
-              onNotify('🪵 貓貓跳上豪華貓爬架巡視領土！');
-            }
-          }}
-        />
+      {/* 3D Miniature Pet Room Stage */}
+      <div className="relative flex-1 min-h-[215px] border-2 border-[#203018] rounded overflow-hidden">
+        {activeHw ? (
+          <div className="w-full h-full min-h-[215px] bg-[#b8c796] flex flex-col items-center justify-center gap-2 p-3">
+            <div className="text-xs font-black">🎒 {cat.name} 出門做緊功課...</div>
+            <div className="text-[10px] font-bold text-[#445a34] text-center">{activeHw.title}</div>
+            <button
+              type="button"
+              onClick={() => setActiveGame('dream')}
+              className="px-3 py-1 rounded bg-[#203018] text-[#c7d3a8] text-[10px] font-black"
+            >
+              🌙 潛入夢境跑酷
+            </button>
+          </div>
+        ) : (
+          <Room3D
+            cat={cat}
+            furniture={furniture}
+            activePlaydate={activePlaydate}
+            thiefEvent={thiefEvent}
+            scoopEvent={scoopEvent}
+            isSleeping={expression === 'sleeping'}
+            effectiveVisual={effectiveVisual}
+            onCatClick={() => {
+              if (cat.mood >= 70) playPurr();
+              else playMeow();
+              onNotify(`${cat.name}：喵～（${breedMeta.shortName}）`);
+            }}
+            onVisitorClick={(ev) => {
+              if (ev.event_type === 'steal_churu') {
+                playSuccess();
+                void onCatchThief(ev.id);
+              } else if (ev.event_type === 'help_scoop') {
+                playSuccess();
+                void onThankHelper(ev.id);
+              }
+            }}
+            onScoopPoop={() => void runAction('scoop_poop')}
+            onFeedKibble={() => void runAction('feed_kibble')}
+            onInteractFurniture={(id) => {
+              playMeow();
+              if (id === 'cardboard_box') {
+                setPeekingBox((v) => !v);
+                onNotify('📦 貓貓好鍾意呢個 3D 紙皮箱！');
+              } else if (id === 'cat_tree') {
+                onNotify('🪵 貓貓跳上豪華貓爬架巡視領土！');
+              }
+            }}
+          />
+        )}
 
         {/* Name & MBTI Pill */}
         <div className="absolute top-1.5 left-1.5 z-10 text-[10px] font-black bg-[#d9e4be]/95 border border-[#203018] rounded px-1.5 py-0.5">
@@ -505,63 +550,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           </div>
         )}
 
-        {/* Main Cat + Co-op Playdate Friend Cat */}
-        <div className="relative z-10 flex items-end justify-center gap-2 mt-5">
-          {activeHw ? (
-            <div className="flex flex-col items-center gap-1 bg-[#d9e4be]/90 border border-[#203018] rounded p-2">
-              <div className="text-xs font-black">🎒 出門做緊功課...</div>
-              <div className="text-[10px] font-bold text-[#445a34] text-center">{activeHw.title}</div>
-              <button
-                type="button"
-                onClick={() => setActiveGame('dream')}
-                className="px-2 py-0.5 rounded bg-[#203018] text-[#c7d3a8] text-[10px] font-black"
-              >
-                🌙 潛入夢境跑酷
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (cat.mood >= 70) playPurr();
-                else playMeow();
-              }}
-              className="focus:outline-none active:scale-95 transition-transform"
-              title="摸下貓咪"
-            >
-              <PixelCatSvg
-                breed={cat.breed}
-                variant={cat.variant}
-                stage={cat.stage}
-                adultForm={cat.adult_form}
-                expression={expression}
-                equippedItem={cat.equipped_item}
-                activeEffect={effectiveVisual}
-                peekingInBox={peekingBox}
-                size={98}
-              />
-            </button>
-          )}
-
-          {activePlaydate && (
-            <div className="flex flex-col items-center">
-              <span className="text-[8px] font-black bg-[#e3ecd0] border border-[#203018] rounded px-1">
-                🤝 {activePlaydate.guest_cat_name} (+30%🪙)
-              </span>
-              <PixelCatSvg
-                breed={activePlaydate.guest_breed}
-                variant={activePlaydate.guest_variant}
-                stage={activePlaydate.guest_stage}
-                adultForm={activePlaydate.guest_adult_form}
-                equippedItem={activePlaydate.guest_equipped_item}
-                size={72}
-                waddle
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Corner Litter Box */}
+        {/* Corner Litter Box (Quick button fallback) */}
         <button
           type="button"
           onClick={() => runAction('scoop_poop')}

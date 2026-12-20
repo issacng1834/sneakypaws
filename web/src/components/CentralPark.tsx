@@ -1,18 +1,28 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { api } from '@/lib/api';
 import { BREED_MAP, PARK_FUNNY_PHRASES } from '@/lib/gameData';
 import { playAlert, playButtonBeep, playFail, playSuccess } from '@/lib/sound';
 import type { InventoryItem, MaterialItem, ParkCat, ParkDuel } from '@/lib/types';
 import { FleaMarketPanel } from './FleaMarketPanel';
-import { PixelCatSvg } from './PixelCatSvg';
+
+const Park3D = dynamic(() => import('./three/Park3D').then((m) => m.Park3D), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-full min-h-[210px] flex items-center justify-center bg-[#b8c796] text-xs font-black">
+      🌳 正在載入 3D 中央公園...
+    </div>
+  ),
+});
 
 interface CentralParkProps {
   myAcademyId: string;
   inventory: InventoryItem[];
   materials: MaterialItem[];
   onRefreshMyState: () => Promise<void>;
+  onVisitFriend?: (academyId: string) => void;
 }
 
 export const CentralPark: React.FC<CentralParkProps> = ({
@@ -20,8 +30,10 @@ export const CentralPark: React.FC<CentralParkProps> = ({
   inventory,
   materials,
   onRefreshMyState,
+  onVisitFriend,
 }) => {
   const [subTab, setSubTab] = useState<'park' | 'market'>('park');
+  const [selectedCat, setSelectedCat] = useState<ParkCat | null>(null);
   const [onlineCats, setOnlineCats] = useState<ParkCat[]>([]);
   const [duel, setDuel] = useState<ParkDuel | null>(null);
   const [serverTime, setServerTime] = useState<number>(Date.now());
@@ -160,46 +172,56 @@ export const CentralPark: React.FC<CentralParkProps> = ({
         {duelMsg && <div className="text-[10px] font-black text-[#e06d53]">{duelMsg}</div>}
       </div>
 
-      {/* Strolling Online Cats */}
-      <div className="flex-1 bg-[#b8c796] border-2 border-[#203018] rounded p-2 overflow-y-auto">
-        {onlineCats.length === 0 ? (
-          <div className="text-[11px] font-bold text-center py-8 text-[#445a34]">
-            公園暫時靜悄悄，陣間再睇下～
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            {onlineCats.map((c) => {
-              const showPhrase =
-                c.park_phrase && serverTime - c.park_phrase_at < 45_000;
-              return (
-                <div
-                  key={c.academy_id}
-                  className="bg-[#d9e4be]/90 border border-[#203018] rounded p-1.5 flex flex-col items-center relative"
+      {/* 3D Outdoor Grass Plaza */}
+      <div className="relative flex-1 min-h-[210px] border-2 border-[#203018] rounded overflow-hidden">
+        <Park3D
+          onlineCats={onlineCats}
+          serverTime={serverTime}
+          onSelectCat={(c) => {
+            playButtonBeep();
+            setSelectedCat(c);
+          }}
+        />
+
+        {selectedCat && (
+          <div className="absolute bottom-1.5 left-1.5 right-1.5 z-20 bg-[#203018]/95 text-[#c7d3a8] border border-white rounded p-1.5 flex items-center justify-between gap-1 text-[10px]">
+            <span className="font-black truncate">
+              {selectedCat.cat_name} ({selectedCat.nickname}・{BREED_MAP[selectedCat.breed]?.shortName})
+            </span>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  setSelectedCat(null);
+                  setDuelMsg(null);
+                  const res = await api.startParkDuel(myAcademyId);
+                  setDuel(res.duel);
+                  setServerTime(res.serverTime);
+                }}
+                className="px-2 py-0.5 rounded bg-[#e06d53] text-white font-black whitespace-nowrap"
+              >
+                🐟 搶魚乾對決
+              </button>
+              {selectedCat.academy_id !== myAcademyId && onVisitFriend && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCat(null);
+                    onVisitFriend(selectedCat.academy_id);
+                  }}
+                  className="px-2 py-0.5 rounded bg-[#c7d3a8] text-[#203018] font-black whitespace-nowrap"
                 >
-                  {showPhrase && (
-                    <div className="w-full text-[9px] font-black bg-[#e3ecd0] border border-[#203018] rounded px-1 py-0.5 text-center mb-1 leading-tight">
-                      「{c.park_phrase}」
-                    </div>
-                  )}
-                  <PixelCatSvg
-                    breed={c.breed}
-                    variant={c.variant}
-                    stage={c.stage}
-                    adultForm={c.adult_form}
-                    equippedItem={c.equipped_item}
-                    activeEffect={c.active_effect}
-                    size={54}
-                    waddle
-                  />
-                  <div className="text-[10px] font-black mt-0.5 truncate max-w-full">
-                    {c.cat_name}
-                  </div>
-                  <div className="text-[9px] font-bold text-[#445a34] truncate max-w-full">
-                    {c.nickname}・{BREED_MAP[c.breed]?.shortName}
-                  </div>
-                </div>
-              );
-            })}
+                  🚪 串門
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedCat(null)}
+                className="px-1.5 py-0.5 rounded bg-[#445a34] text-white font-black"
+              >
+                ✕
+              </button>
+            </div>
           </div>
         )}
       </div>
