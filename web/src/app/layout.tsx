@@ -3,13 +3,13 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'SneakyPaws 鬼祟肉球',
-  description: '復古掌機風多品種電子寵物遊戲',
+  description: '日系動畫風全螢幕 3D 貓咪育成遊戲',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-HK">
-      <body className="min-h-screen bg-[#262320] text-[#203018] antialiased selection:bg-[#9ead7b]">
+      <body className="h-[100dvh] w-screen overflow-hidden bg-[#f6f0e6] text-[#3b332d] antialiased selection:bg-[#f6b89e]">
         {children}
       </body>
     </html>

@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { APP_VERSION } from '@/config/version';
 import { useSyncPolling } from '@/hooks/useSyncPolling';
 import { saveAccountToDevice } from '@/lib/accountStorage';
-import { api, isCloudMode } from '@/lib/api';
+import { api } from '@/lib/api';
 import {
   isNotificationsEnabled,
   isQuietHoursEnabled,
@@ -13,14 +14,13 @@ import {
   setQuietHoursEnabled,
   syncPetNotifications,
 } from '@/utils/notificationHelper';
-import { isMuted, playFail, playSuccess, setMuted } from '@/lib/sound';
+import { isMuted, playButtonBeep, playFail, playSuccess, setMuted } from '@/lib/sound';
 import type { BreedId, DailyHomework, GameStatePayload, NewspaperHeadline } from '@/lib/types';
 import { CentralPark } from './CentralPark';
 import { ExpeditionAlchemyPanel } from './ExpeditionAlchemyPanel';
-import { type ActiveTab, HandheldShell } from './HandheldShell';
 import { HomeworkPanel } from './HomeworkModal';
 import { AdoptScreen, LoginScreen } from './LoginAndAdopt';
-import { RoomScreen } from './RoomScreen';
+import { type RoomDrawerTab, RoomScreen } from './RoomScreen';
 import { SocialHubPanel } from './SocialHubPanel';
 import { VisitPanel } from './VisitPanel';
 import { WelcomeNewspaperModal } from './WelcomeNewspaperModal';
@@ -29,7 +29,9 @@ const SESSION_KEY = 'sneakypaws_session_v1';
 
 export const MeowAcademyApp: React.FC = () => {
   const [gameState, setGameState] = useState<GameStatePayload | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('room');
+  const [activeDrawer, setActiveDrawer] = useState<RoomDrawerTab>('none');
+  const [exploreTab, setExploreTab] = useState<'expedition' | 'homework' | 'park'>('expedition');
+  const [socialTab, setSocialTab] = useState<'visit' | 'meowgram'>('visit');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -43,6 +45,11 @@ export const MeowAcademyApp: React.FC = () => {
   const [adminPassword, setAdminPassword] = useState('');
   const [adminError, setAdminError] = useState<string | null>(null);
   const [newspaperHeadlines, setNewspaperHeadlines] = useState<NewspaperHeadline[] | null>(null);
+
+  // 5-tap version admin trigger
+  const [tapCount, setTapCount] = useState(0);
+  const [showAdminMenu, setShowAdminMenu] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
   const lastNotifSigRef = useRef<string>('');
 
   const triggerNotificationSync = useCallback((state: GameStatePayload | null) => {
@@ -150,21 +157,18 @@ export const MeowAcademyApp: React.FC = () => {
         setIsSystemLocked(true);
       }
     }
-  }, [gameState?.player?.academy_id]);
+  }, [gameState?.player?.academy_id, triggerNotificationSync]);
 
-  const { isPaused } = useSyncPolling({
+  useSyncPolling({
     enabled: Boolean(gameState?.cat),
     intervalMs: 4000,
     idleTimeoutMs: 60000,
     onSync: refreshState,
   });
 
-  // Reschedule local notifications when leaving the app / hiding screen
   useEffect(() => {
     const onPageHide = () => {
-      if (gameState?.cat) {
-        triggerNotificationSync(gameState);
-      }
+      if (gameState?.cat) triggerNotificationSync(gameState);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden' && gameState?.cat) {
@@ -240,14 +244,10 @@ export const MeowAcademyApp: React.FC = () => {
 
   const handleToggleNotif = async () => {
     const next = !notifEnabled;
-    if (next) {
-      await requestNotificationPermission();
-    }
+    if (next) await requestNotificationPermission();
     setNotificationsEnabled(next);
     setNotifState(next);
-    if (next) {
-      triggerNotificationSync(gameState);
-    }
+    if (next) triggerNotificationSync(gameState);
     showToast(next ? '🔔 已開啟本地手機護理提醒' : '🔕 已關閉推送通知');
   };
 
@@ -277,34 +277,32 @@ export const MeowAcademyApp: React.FC = () => {
   const handleLogout = () => {
     window.localStorage.removeItem(SESSION_KEY);
     setGameState(null);
-    setActiveTab('room');
+    setActiveDrawer('none');
     setError(null);
   };
 
-  const hasCat = Boolean(gameState?.cat);
+  const handleVersionTap = () => {
+    if (resetTimerRef.current) {
+      window.clearTimeout(resetTimerRef.current);
+    }
+    const next = tapCount + 1;
+    if (next >= 5) {
+      playButtonBeep();
+      setTapCount(0);
+      setShowAdminMenu(true);
+      return;
+    }
+    setTapCount(next);
+    resetTimerRef.current = window.setTimeout(() => {
+      setTapCount(0);
+    }, 2000);
+  };
 
   return (
-    <HandheldShell
-      activeTab={activeTab}
-      onChangeTab={setActiveTab}
-      showTabs={hasCat}
-      isPollingPaused={isPaused}
-      isCloud={isCloudMode()}
-      onOpenAdmin={() => {
-        setAdminError(null);
-        setAdminPassword('');
-        setShowAdminModal(true);
-      }}
-      onButtonB={() => {
-        if (hasCat && activeTab !== 'room') setActiveTab('room');
-      }}
-      onButtonA={() => {
-        if (hasCat && activeTab === 'room') void refreshState();
-      }}
-    >
+    <main className="h-[100dvh] w-screen overflow-hidden relative select-none">
       {/* Help Boost URL Banner */}
       {helpCode && !isSystemLocked && (
-        <div className="mb-1.5 bg-[#e06d53] text-white border-2 border-[#203018] rounded p-2 flex items-center justify-between gap-2 text-[10px] font-black">
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 glass-pill rounded-full px-4 py-1.5 flex items-center gap-2 text-xs font-black shadow-lg">
           <span>⚡ 好友向你發出打氣加速求助！</span>
           <button
             type="button"
@@ -321,7 +319,7 @@ export const MeowAcademyApp: React.FC = () => {
                 setHelpCode(null);
               }
             }}
-            className="px-2 py-1 rounded bg-[#203018] text-white whitespace-nowrap"
+            className="px-3 py-1 rounded-full bg-[#e87a64] text-white whitespace-nowrap"
           >
             幫手加速 -30%
           </button>
@@ -329,13 +327,13 @@ export const MeowAcademyApp: React.FC = () => {
       )}
 
       {isSystemLocked ? (
-        <div className="flex flex-col items-center justify-center flex-1 text-center gap-3 p-4">
-          <div className="text-4xl">🚧</div>
-          <div className="text-sm font-black text-[#203018]">
+        <div className="h-full w-full flex flex-col items-center justify-center text-center gap-3 p-6 bg-gradient-to-br from-[#fff5e6] to-[#f0e5d8]">
+          <div className="text-5xl">🚧</div>
+          <div className="text-lg font-black text-[#3b332d]">
             SneakyPaws 暫停開放／維護中
           </div>
-          <p className="text-[11px] font-bold text-[#445a34]">
-            學園貓咪正在進行緊急裝修與維護，請稍後再試！（管理員可點擊最底部 Admin 按鈕解鎖）
+          <p className="text-xs font-bold text-[#7c6d62] max-w-sm">
+            學園貓咪正在進行緊急裝修與維護，請稍後再試！（管理員可連續點擊底部版本號 5 次解鎖）
           </p>
         </div>
       ) : (
@@ -349,163 +347,292 @@ export const MeowAcademyApp: React.FC = () => {
             />
           )}
 
-      {gameState && !gameState.cat && (
-        <AdoptScreen
-          nickname={gameState.player.nickname}
-          onAdopt={handleAdopt}
-          loading={loading}
-          error={error}
-        />
-      )}
+          {gameState && !gameState.cat && (
+            <AdoptScreen
+              nickname={gameState.player.nickname}
+              onAdopt={handleAdopt}
+              loading={loading}
+              error={error}
+            />
+          )}
 
-      {gameState && gameState.cat && activeTab === 'room' && (
-        <RoomScreen
-          player={gameState.player}
-          cat={gameState.cat}
-          inventory={gameState.inventory}
-          materials={gameState.materials || []}
-          homeworks={gameState.homeworks}
-          pendingEvents={gameState.pendingEvents || []}
-          activePlaydate={gameState.activePlaydate || null}
-          unopenedGifts={gameState.unopenedGifts || []}
-          serverTime={gameState.serverTime}
-          notifEnabled={notifEnabled}
-          quietHours={quietHours}
-          muted={muted}
-          onToggleNotif={handleToggleNotif}
-          onToggleQuietHours={handleToggleQuietHours}
-          onTestNotification={handleTestNotification}
-          onToggleMute={handleToggleMute}
-          onLogout={handleLogout}
-          onAction={handleAction}
-          onCatchThief={handleCatchThief}
-          onThankHelper={handleThankHelper}
-          onUpdateState={(next, msg) => {
-            setGameState(next);
-            triggerNotificationSync(next);
-            if (msg) showToast(msg);
-          }}
-          onRefreshState={refreshState}
-          onNotify={showToast}
-          onOpenNewspaper={() => void openNewspaper(gameState.player.academy_id)}
-          toast={toast}
-        />
-      )}
+          {gameState && gameState.cat && (
+            <>
+              <RoomScreen
+                player={gameState.player}
+                cat={gameState.cat}
+                inventory={gameState.inventory}
+                materials={gameState.materials || []}
+                homeworks={gameState.homeworks}
+                pendingEvents={gameState.pendingEvents || []}
+                activePlaydate={gameState.activePlaydate || null}
+                unopenedGifts={gameState.unopenedGifts || []}
+                serverTime={gameState.serverTime}
+                notifEnabled={notifEnabled}
+                quietHours={quietHours}
+                muted={muted}
+                activeDrawer={activeDrawer}
+                onChangeDrawer={setActiveDrawer}
+                onToggleNotif={handleToggleNotif}
+                onToggleQuietHours={handleToggleQuietHours}
+                onTestNotification={handleTestNotification}
+                onToggleMute={handleToggleMute}
+                onLogout={handleLogout}
+                onAction={handleAction}
+                onCatchThief={handleCatchThief}
+                onThankHelper={handleThankHelper}
+                onUpdateState={(next, msg) => {
+                  setGameState(next);
+                  triggerNotificationSync(next);
+                  if (msg) showToast(msg);
+                }}
+                onRefreshState={refreshState}
+                onNotify={showToast}
+                onOpenNewspaper={() => void openNewspaper(gameState.player.academy_id)}
+                toast={toast}
+              />
 
-      {gameState && gameState.cat && activeTab === 'homework' && (
-        <HomeworkPanel
-          cat={gameState.cat}
-          homeworks={gameState.homeworks}
-          inventory={gameState.inventory}
-          serverTime={gameState.serverTime}
-          onStartHomework={handleStartHomework}
-          onClaimHomework={handleClaimHomework}
-        />
-      )}
+              {/* Explore Drawer: 地圖探險 / 學園功課 / 中央公園・黑市 */}
+              {activeDrawer === 'explore' && (
+                <div className="absolute inset-0 z-30 bg-black/25 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+                  <div className="w-full max-w-lg h-[82dvh] glass-sheet rounded-3xl p-4 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex gap-1.5">
+                        {[
+                          { id: 'expedition' as const, label: '🗺️ 探險' },
+                          { id: 'homework' as const, label: '🎒 功課' },
+                          { id: 'park' as const, label: '🌳 公園・黑市' },
+                        ].map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              playButtonBeep();
+                              setExploreTab(tab.id);
+                            }}
+                            className={`px-3 py-1.5 rounded-full text-xs font-black transition ${
+                              exploreTab === tab.id
+                                ? 'bg-[#3b332d] text-white'
+                                : 'bg-white/75 text-[#594b41]'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveDrawer('none')}
+                        className="px-3 py-1.5 rounded-full bg-[#e87a64] text-white text-xs font-black"
+                      >
+                        關閉
+                      </button>
+                    </div>
 
-      {gameState && gameState.cat && activeTab === 'expedition' && (
-        <ExpeditionAlchemyPanel
-          academyId={gameState.player.academy_id}
-          activeExpedition={gameState.activeExpedition || null}
-          materials={gameState.materials || []}
-          serverTime={gameState.serverTime}
-          onRefreshState={refreshState}
-        />
-      )}
+                    <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-[#d6dfc2]/90 p-2.5">
+                      {exploreTab === 'expedition' && (
+                        <ExpeditionAlchemyPanel
+                          academyId={gameState.player.academy_id}
+                          activeExpedition={gameState.activeExpedition || null}
+                          materials={gameState.materials || []}
+                          serverTime={gameState.serverTime}
+                          onRefreshState={refreshState}
+                        />
+                      )}
+                      {exploreTab === 'homework' && (
+                        <HomeworkPanel
+                          cat={gameState.cat}
+                          homeworks={gameState.homeworks}
+                          inventory={gameState.inventory}
+                          serverTime={gameState.serverTime}
+                          onStartHomework={handleStartHomework}
+                          onClaimHomework={handleClaimHomework}
+                        />
+                      )}
+                      {exploreTab === 'park' && (
+                        <CentralPark
+                          myAcademyId={gameState.player.academy_id}
+                          inventory={gameState.inventory}
+                          materials={gameState.materials || []}
+                          onRefreshMyState={refreshState}
+                          onVisitFriend={(friendId) => {
+                            showToast(`🚪 請喺串門輸入 #${friendId} 探訪佢！`);
+                            setActiveDrawer('social');
+                            setSocialTab('visit');
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
-      {gameState && gameState.cat && activeTab === 'visit' && (
-        <VisitPanel
-          myAcademyId={gameState.player.academy_id}
-          myGuestbook={gameState.guestbook || []}
-          inventory={gameState.inventory}
-          materials={gameState.materials || []}
-          onRefreshMyState={refreshState}
-        />
-      )}
+              {/* Social Drawer: 串門寄宿 / MeowGram 動態牆 */}
+              {activeDrawer === 'social' && (
+                <div className="absolute inset-0 z-30 bg-black/25 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+                  <div className="w-full max-w-lg h-[82dvh] glass-sheet rounded-3xl p-4 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex gap-1.5">
+                        {[
+                          { id: 'visit' as const, label: '🚪 串門・寄宿' },
+                          { id: 'meowgram' as const, label: '📸 MeowGram 動態' },
+                        ].map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              playButtonBeep();
+                              setSocialTab(tab.id);
+                            }}
+                            className={`px-3 py-1.5 rounded-full text-xs font-black transition ${
+                              socialTab === tab.id
+                                ? 'bg-[#3b332d] text-white'
+                                : 'bg-white/75 text-[#594b41]'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveDrawer('none')}
+                        className="px-3 py-1.5 rounded-full bg-[#e87a64] text-white text-xs font-black"
+                      >
+                        關閉
+                      </button>
+                    </div>
 
-      {gameState && gameState.cat && activeTab === 'park' && (
-        <CentralPark
-          myAcademyId={gameState.player.academy_id}
-          inventory={gameState.inventory}
-          materials={gameState.materials || []}
-          onRefreshMyState={refreshState}
-          onVisitFriend={(friendId) => {
-            showToast(`🚪 請喺串門輸入 #${friendId} 探訪佢！`);
-            setActiveTab('visit');
-          }}
-        />
-      )}
-
-      {gameState && gameState.cat && activeTab === 'social' && (
-        <SocialHubPanel
-          player={gameState.player}
-          cat={gameState.cat}
-          onRefreshState={refreshState}
-        />
-      )}
+                    <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-[#d6dfc2]/90 p-2.5">
+                      {socialTab === 'visit' && (
+                        <VisitPanel
+                          myAcademyId={gameState.player.academy_id}
+                          myGuestbook={gameState.guestbook || []}
+                          inventory={gameState.inventory}
+                          materials={gameState.materials || []}
+                          onRefreshMyState={refreshState}
+                        />
+                      )}
+                      {socialTab === 'meowgram' && (
+                        <SocialHubPanel
+                          player={gameState.player}
+                          cat={gameState.cat}
+                          onRefreshState={refreshState}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </>
       )}
 
       {/* Offline Welcome Back Newspaper */}
       {newspaperHeadlines && (
-        <WelcomeNewspaperModal
-          headlines={newspaperHeadlines}
-          onCounterAttack={() => {
-            setNewspaperHeadlines(null);
-            setActiveTab('visit');
-          }}
-          onClose={() => setNewspaperHeadlines(null)}
-        />
-      )}
-
-      {/* Admin Global Lock Modal */}
-      {showAdminModal && (
-        <div className="absolute inset-0 z-50 bg-[#203018]/90 text-[#c7d3a8] p-4 flex flex-col items-center justify-center gap-3">
-          <div className="text-xs font-black">🔐 管理員全局鎖定開關</div>
-          <div className="text-[10px] font-bold">
-            目前狀態：{isSystemLocked ? '🔴 維護鎖定中' : '🟢 正常開放'}
-          </div>
-          <input
-            type="password"
-            placeholder="輸入管理員密碼"
-            value={adminPassword}
-            onChange={(e) => setAdminPassword(e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded bg-[#e3ecd0] text-[#203018] text-xs font-bold border-2 border-[#c7d3a8]"
-          />
-          {adminError && <div className="text-[10px] font-black text-red-300">{adminError}</div>}
-          <div className="flex gap-2 w-full">
-            <button
-              type="button"
-              onClick={() => setShowAdminModal(false)}
-              className="flex-1 py-1.5 rounded bg-[#445a34] text-xs font-black"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                setAdminError(null);
-                try {
-                  const res = await api.toggleAdminLock(adminPassword);
-                  playSuccess();
-                  setIsSystemLocked(res.is_locked);
-                  setShowAdminModal(false);
-                  showToast(res.is_locked ? '🔒 已開啟全局維護鎖定' : '🔓 已解除鎖定，恢復開放！');
-                  if (!res.is_locked && gameState?.player?.academy_id) {
-                    void refreshState();
-                  }
-                } catch (e) {
-                  playFail();
-                  setAdminError(e instanceof Error ? e.message : '密碼錯誤');
-                }
+        <div className="absolute inset-0 z-50 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="relative w-full max-w-md h-[70dvh] rounded-3xl overflow-hidden shadow-2xl">
+            <WelcomeNewspaperModal
+              headlines={newspaperHeadlines}
+              onCounterAttack={() => {
+                setNewspaperHeadlines(null);
+                setActiveDrawer('social');
+                setSocialTab('visit');
               }}
-              className="flex-1 py-1.5 rounded bg-[#e06d53] text-white text-xs font-black"
-            >
-              {isSystemLocked ? '一鍵解鎖' : '一鍵鎖定'}
-            </button>
+              onClose={() => setNewspaperHeadlines(null)}
+            />
           </div>
         </div>
       )}
-    </HandheldShell>
+
+      {/* Subtle Floating Bottom Version Number + 5-Tap Admin Trigger */}
+      <footer className="absolute bottom-1 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1">
+        {showAdminMenu && (
+          <div className="flex items-center gap-2 glass-pill rounded-full px-3 py-1 text-[10px] mb-1">
+            <button
+              type="button"
+              onClick={() => {
+                playButtonBeep();
+                setAdminError(null);
+                setAdminPassword('');
+                setShowAdminModal(true);
+              }}
+              className="px-2.5 py-0.5 rounded-full bg-[#e87a64] text-white font-black"
+            >
+              🔐 切換系統鎖定
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playButtonBeep();
+                setShowAdminMenu(false);
+                setTapCount(0);
+              }}
+              className="px-2.5 py-0.5 rounded-full bg-[#3b332d] text-white font-black"
+            >
+              收起
+            </button>
+          </div>
+        )}
+        <span
+          onClick={handleVersionTap}
+          className="cursor-pointer text-[10px] font-bold text-[#6b5d52]/70 hover:text-[#3b332d] transition-colors px-2 py-0.5 rounded-full bg-white/35 backdrop-blur-sm"
+        >
+          SneakyPaws {APP_VERSION}
+        </span>
+      </footer>
+
+      {/* Admin Global Lock Modal */}
+      {showAdminModal && (
+        <div className="absolute inset-0 z-50 bg-black/45 backdrop-blur-sm p-4 flex items-center justify-center">
+          <div className="w-full max-w-xs glass-sheet rounded-3xl p-5 flex flex-col items-center gap-3">
+            <div className="text-sm font-black text-[#3b332d]">🔐 管理員全局鎖定開關</div>
+            <div className="text-xs font-bold text-[#6b5d52]">
+              目前狀態：{isSystemLocked ? '🔴 維護鎖定中' : '🟢 正常開放'}
+            </div>
+            <input
+              type="password"
+              placeholder="輸入管理員密碼"
+              value={adminPassword}
+              onChange={(e) => setAdminPassword(e.target.value)}
+              className="w-full px-3.5 py-2 rounded-2xl bg-white/85 text-[#3b332d] text-xs font-bold border border-[#e3d7cb] focus:outline-none"
+            />
+            {adminError && <div className="text-xs font-black text-red-600">{adminError}</div>}
+            <div className="flex gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => setShowAdminModal(false)}
+                className="flex-1 py-2 rounded-2xl bg-stone-200 text-[#3b332d] text-xs font-black"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setAdminError(null);
+                  try {
+                    const res = await api.toggleAdminLock(adminPassword);
+                    playSuccess();
+                    setIsSystemLocked(res.is_locked);
+                    setShowAdminModal(false);
+                    showToast(res.is_locked ? '🔒 已開啟全局維護鎖定' : '🔓 已解除鎖定，恢復開放！');
+                    if (!res.is_locked && gameState?.player?.academy_id) {
+                      void refreshState();
+                    }
+                  } catch (e) {
+                    playFail();
+                    setAdminError(e instanceof Error ? e.message : '密碼錯誤');
+                  }
+                }}
+                className="flex-1 py-2 rounded-2xl bg-[#e87a64] text-white text-xs font-black"
+              >
+                {isSystemLocked ? '一鍵解鎖' : '一鍵鎖定'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
   );
 };
