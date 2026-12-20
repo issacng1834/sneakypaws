@@ -4,15 +4,24 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { BREED_MAP, PARK_FUNNY_PHRASES } from '@/lib/gameData';
 import { playAlert, playButtonBeep, playFail, playSuccess } from '@/lib/sound';
-import type { ParkCat, ParkDuel } from '@/lib/types';
+import type { InventoryItem, MaterialItem, ParkCat, ParkDuel } from '@/lib/types';
+import { FleaMarketPanel } from './FleaMarketPanel';
 import { PixelCatSvg } from './PixelCatSvg';
 
 interface CentralParkProps {
   myAcademyId: string;
+  inventory: InventoryItem[];
+  materials: MaterialItem[];
   onRefreshMyState: () => Promise<void>;
 }
 
-export const CentralPark: React.FC<CentralParkProps> = ({ myAcademyId, onRefreshMyState }) => {
+export const CentralPark: React.FC<CentralParkProps> = ({
+  myAcademyId,
+  inventory,
+  materials,
+  onRefreshMyState,
+}) => {
+  const [subTab, setSubTab] = useState<'park' | 'market'>('park');
   const [onlineCats, setOnlineCats] = useState<ParkCat[]>([]);
   const [duel, setDuel] = useState<ParkDuel | null>(null);
   const [serverTime, setServerTime] = useState<number>(Date.now());
@@ -58,9 +67,44 @@ export const CentralPark: React.FC<CentralParkProps> = ({ myAcademyId, onRefresh
   return (
     <div className="flex flex-col gap-2 h-full">
       <div className="flex items-center justify-between border-b-2 border-[#203018] pb-1">
-        <span className="text-xs font-black">🌳 中央公園派對房</span>
-        <span className="text-[10px] font-bold">🟢 在線 {onlineCats.length} 隻貓</span>
+        <span className="text-xs font-black">🌳 中央公園 ({onlineCats.length}隻)</span>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
+              setSubTab('park');
+            }}
+            className={`px-2 py-0.5 rounded text-[10px] font-black border border-[#203018] ${
+              subTab === 'park' ? 'bg-[#203018] text-[#c7d3a8]' : 'bg-[#d9e4be]'
+            }`}
+          >
+            散步對決
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
+              setSubTab('market');
+            }}
+            className={`px-2 py-0.5 rounded text-[10px] font-black border border-[#203018] ${
+              subTab === 'market' ? 'bg-[#203018] text-[#c7d3a8]' : 'bg-[#d9e4be]'
+            }`}
+          >
+            黑市交易
+          </button>
+        </div>
       </div>
+
+      {subTab === 'market' ? (
+        <FleaMarketPanel
+          academyId={myAcademyId}
+          inventory={inventory}
+          materials={materials}
+          onRefreshState={onRefreshMyState}
+        />
+      ) : (
+        <>
 
       {/* 5-second Fish-Snatch Duel Arena */}
       <div className="bg-[#d9e4be] border-2 border-[#203018] rounded p-2 flex flex-col gap-1.5">
@@ -143,6 +187,7 @@ export const CentralPark: React.FC<CentralParkProps> = ({ myAcademyId, onRefresh
                     stage={c.stage}
                     adultForm={c.adult_form}
                     equippedItem={c.equipped_item}
+                    activeEffect={c.active_effect}
                     size={54}
                     waddle
                   />
@@ -179,6 +224,8 @@ export const CentralPark: React.FC<CentralParkProps> = ({ myAcademyId, onRefresh
           ))}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

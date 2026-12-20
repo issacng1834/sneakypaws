@@ -2,17 +2,37 @@
 
 import React, { useEffect, useState } from 'react';
 import { downloadAccountPass } from '@/lib/accountStorage';
+import { api } from '@/lib/api';
 import { ADULT_FORM_LABELS, BREED_MAP, STAGE_LABELS } from '@/lib/gameData';
 import { playAlert, playButtonBeep, playMeow, playPurr, playSuccess } from '@/lib/sound';
-import type { Cat, CatExpression, DailyHomework, Player, RoomEvent } from '@/lib/types';
+import type {
+  Cat,
+  CatExpression,
+  DailyHomework,
+  GameStatePayload,
+  GiftBox,
+  InventoryItem,
+  MaterialItem,
+  PhotoEntry,
+  Playdate,
+  Player,
+  RoomEvent,
+} from '@/lib/types';
+import { DreamRunnerGame, PushCupGame, SwatFurGame } from './MiniGames';
 import { PixelCatSvg } from './PixelCatSvg';
+import { RoomBackgroundSvg } from './RoomBackgroundSvg';
+import { ShopWardrobeModal } from './ShopWardrobeModal';
 import { TeaserMiniGame } from './TeaserMiniGame';
 
 interface RoomScreenProps {
   player: Player;
   cat: Cat;
+  inventory: InventoryItem[];
+  materials: MaterialItem[];
   homeworks: DailyHomework[];
   pendingEvents: RoomEvent[];
+  activePlaydate: Playdate | null;
+  unopenedGifts: GiftBox[];
   serverTime: number;
   notifEnabled: boolean;
   muted: boolean;
@@ -22,6 +42,8 @@ interface RoomScreenProps {
   onAction: (action: string, score?: number) => Promise<void>;
   onCatchThief: (eventId: number) => Promise<void>;
   onThankHelper: (eventId: number) => Promise<void>;
+  onUpdateState: (next: GameStatePayload, toastMsg?: string) => void;
+  onRefreshState: () => Promise<void>;
   onNotify: (msg: string) => void;
   toast: string | null;
 }
@@ -29,8 +51,12 @@ interface RoomScreenProps {
 export const RoomScreen: React.FC<RoomScreenProps> = ({
   player,
   cat,
+  inventory,
+  materials,
   homeworks,
   pendingEvents,
+  activePlaydate,
+  unopenedGifts,
   serverTime,
   notifEnabled,
   muted,
@@ -40,10 +66,18 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   onAction,
   onCatchThief,
   onThankHelper,
+  onUpdateState,
+  onRefreshState,
   onNotify,
   toast,
 }) => {
-  const [playingTeaser, setPlayingTeaser] = useState(false);
+  const [activeGame, setActiveGame] = useState<'none' | 'teaser' | 'push_cup' | 'swat_fur' | 'dream'>('none');
+  const [showGameMenu, setShowGameMenu] = useState(false);
+  const [showShop, setShowShop] = useState(false);
+  const [showAlbum, setShowAlbum] = useState(false);
+  const [openedGiftResult, setOpenedGiftResult] = useState<{ sender: string; item: string; msg: string } | null>(null);
+  const [peekingBox, setPeekingBox] = useState(false);
+  const [randomMoment, setRandomMoment] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
 
@@ -52,14 +86,23 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
     return () => window.clearInterval(t);
   }, []);
 
+  // Occasional random photo-worthy moment
+  useEffect(() => {
+    if (cat.stage === 'egg') return;
+    if ((serverTime % 7) === 0 && !randomMoment) {
+      setRandomMoment(serverTime % 2 === 0 ? '⚡ 半夜跑酷暴走中！' : '👁️ 盯住牆角空氣發呆中…');
+    }
+  }, [serverTime, cat.stage, randomMoment]);
+
   const activeHw = homeworks.find((h) => h.status === 'in_progress');
   const thiefEvent = pendingEvents.find((e) => e.event_type === 'steal_churu' && e.status === 'pending');
   const scoopEvent = pendingEvents.find((e) => e.event_type === 'help_scoop' && e.status === 'pending');
+  const prankEvent = pendingEvents.find(
+    (e) => (e.event_type === 'prank_cucumber' || e.event_type === 'prank_catnip') && e.status === 'pending'
+  );
 
   useEffect(() => {
-    if (thiefEvent) {
-      playAlert();
-    }
+    if (thiefEvent) playAlert();
   }, [thiefEvent?.id]);
 
   const runAction = async (action: string, score?: number) => {
@@ -72,14 +115,50 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
     }
   };
 
-  if (playingTeaser) {
+  if (activeGame === 'teaser') {
     return (
       <TeaserMiniGame
         cat={cat}
-        onCancel={() => setPlayingTeaser(false)}
+        onCancel={() => setActiveGame('none')}
         onFinish={async (score) => {
-          setPlayingTeaser(false);
+          setActiveGame('none');
           await runAction('play_teaser', score);
+        }}
+      />
+    );
+  }
+  if (activeGame === 'push_cup') {
+    return (
+      <PushCupGame
+        onCancel={() => setActiveGame('none')}
+        onFinish={async (score) => {
+          setActiveGame('none');
+          const res = await api.submitMinigame(player.academy_id, 'push_cup', score);
+          onUpdateState(res, res.toast);
+        }}
+      />
+    );
+  }
+  if (activeGame === 'swat_fur') {
+    return (
+      <SwatFurGame
+        onCancel={() => setActiveGame('none')}
+        onFinish={async (score) => {
+          setActiveGame('none');
+          const res = await api.submitMinigame(player.academy_id, 'swat_fur', score);
+          onUpdateState(res, res.toast);
+        }}
+      />
+    );
+  }
+  if (activeGame === 'dream') {
+    return (
+      <DreamRunnerGame
+        onCancel={() => setActiveGame('none')}
+        onFinish={async (score) => {
+          setActiveGame('none');
+          const res = await api.submitMinigame(player.academy_id, 'dream_runner', score);
+          onUpdateState(res, res.toast);
         }}
       />
     );
@@ -90,14 +169,35 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   else if (cat.hunger < 25 || cat.is_sick) expression = 'hungry';
   else if (cat.mood >= 80) expression = 'happy';
 
+  let furniture: string[] = [];
+  try {
+    furniture = JSON.parse(cat.equipped_furniture || '[]');
+  } catch {
+    furniture = [];
+  }
+
+  let album: PhotoEntry[] = [];
+  try {
+    album = JSON.parse(cat.photo_album || '[]');
+  } catch {
+    album = [];
+  }
+
   const breedMeta = BREED_MAP[cat.breed];
   const groomLabel = cat.breed === 'sphynx' ? '抹身護理' : '梳毛';
   const thiefSecLeft = thiefEvent
-    ? Math.max(0, Math.ceil((thiefEvent.expires_at - serverTime - (nowTick - serverTime > 0 ? 0 : 0)) / 1000))
+    ? Math.max(0, Math.ceil((thiefEvent.expires_at - serverTime) / 1000))
     : 0;
 
+  const effectiveVisual =
+    prankEvent?.event_type === 'prank_cucumber'
+      ? 'cucumber_shock'
+      : prankEvent?.event_type === 'prank_catnip'
+      ? 'catnip_high'
+      : cat.active_effect;
+
   return (
-    <div className="flex flex-col justify-between h-full gap-1.5">
+    <div className="flex flex-col justify-between h-full gap-1.5 relative">
       {/* Top Status Header */}
       <div className="flex items-center justify-between border-b-2 border-[#203018] pb-1 text-[10px] font-black">
         <div className="flex items-center gap-1.5 truncate">
@@ -119,6 +219,28 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           <span>🎓{player.credits}</span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
+              setShowShop(true);
+            }}
+            title="商店・衣櫃・扭蛋"
+            className="px-1.5 py-0.5 rounded border border-[#203018] bg-[#e06d53] text-white"
+          >
+            🛍️
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
+              setShowAlbum(true);
+            }}
+            title="成長相簿"
+            className="px-1.5 py-0.5 rounded border border-[#203018] bg-[#d9e4be]"
+          >
+            📷
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -185,26 +307,97 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
         </div>
       </div>
 
-      {/* Pet Room Stage */}
-      <div className="relative flex-1 min-h-[190px] bg-[#b8c796] border-2 border-[#203018] rounded p-2 flex flex-col items-center justify-center overflow-hidden">
-        {/* Cat Name & Stage Pill */}
-        <div className="absolute top-1.5 left-1.5 text-[10px] font-black bg-[#d9e4be] border border-[#203018] rounded px-1.5 py-0.5">
+      {/* Pet Room Stage with Dynamic SVG Room Background */}
+      <div className="relative flex-1 min-h-[195px] border-2 border-[#203018] rounded p-2 flex flex-col items-center justify-center overflow-hidden">
+        <RoomBackgroundSvg
+          furniture={furniture}
+          onInteractFurniture={(id) => {
+            playMeow();
+            if (id === 'cardboard_box') {
+              setPeekingBox((v) => !v);
+              onNotify(peekingBox ? '貓貓從紙皮箱跳出嚟啦！' : '📦 貓貓鑽入紙皮箱只露出一對眼！');
+            } else if (id === 'cat_tree') {
+              onNotify('🪵 貓貓跳上豪華貓爬架巡視領土！');
+            }
+          }}
+        />
+
+        {/* Name & MBTI Pill */}
+        <div className="absolute top-1.5 left-1.5 z-10 text-[10px] font-black bg-[#d9e4be]/95 border border-[#203018] rounded px-1.5 py-0.5">
           {cat.name}・{breedMeta.shortName} ({STAGE_LABELS[cat.stage]}
           {cat.stage === 'adult' ? `・${ADULT_FORM_LABELS[cat.adult_form]}` : ''})
+          {cat.mbti ? ` [${cat.mbti}]` : ''}
         </div>
-        <div className="absolute top-1.5 right-1.5 text-[10px] font-black">
+        <div className="absolute top-1.5 right-1.5 z-10 text-[10px] font-black bg-[#d9e4be]/90 px-1 rounded border border-[#203018]">
           ⚖️{cat.weight.toFixed(1)}kg
         </div>
+
+        {/* Unopened Gift Box Badge */}
+        {unopenedGifts.length > 0 && (
+          <button
+            type="button"
+            onClick={async () => {
+              const g = unopenedGifts[0];
+              const res = await api.openGift(g.id, player.academy_id);
+              playSuccess();
+              setOpenedGiftResult({
+                sender: g.sender_nickname,
+                item: res.itemLabel,
+                msg: g.message,
+              });
+              await onRefreshState();
+            }}
+            className="absolute top-8 left-1.5 z-10 px-2 py-0.5 rounded bg-[#e06d53] text-white border border-[#203018] text-[10px] font-black animate-bounce"
+          >
+            🎁 拆禮物 ({unopenedGifts.length})
+          </button>
+        )}
 
         {/* Sickness Warning */}
         {cat.is_sick === 1 && (
           <button
             type="button"
             onClick={() => runAction('cure')}
-            className="absolute top-8 right-1.5 px-2 py-0.5 rounded bg-red-700 text-white text-[10px] font-black animate-bounce"
+            className="absolute top-8 right-1.5 z-10 px-2 py-0.5 rounded bg-red-700 text-white text-[10px] font-black animate-bounce"
           >
             🤒 生病啦！睇醫生(20🪙)
           </button>
+        )}
+
+        {/* Random Photo Event Banner */}
+        {randomMoment && !thiefEvent && !prankEvent && (
+          <div className="absolute top-8 left-1/2 -translate-x-1/2 z-10 bg-[#e3ecd0] border border-[#203018] rounded px-2 py-0.5 flex items-center gap-1.5 text-[9px] font-black whitespace-nowrap">
+            <span>{randomMoment}</span>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await api.savePhoto(player.academy_id, randomMoment);
+                playSuccess();
+                onUpdateState(res, res.toast);
+                setRandomMoment(null);
+              }}
+              className="px-1.5 py-0.5 rounded bg-[#203018] text-[#c7d3a8]"
+            >
+              📸 影相留念
+            </button>
+          </div>
+        )}
+
+        {/* Prank Banner */}
+        {prankEvent && !thiefEvent && (
+          <div className="absolute top-8 left-1.5 right-1.5 z-10 bg-amber-200 border-2 border-[#203018] rounded p-1 flex items-center justify-between text-[10px] font-black">
+            <span>😜 {prankEvent.message}</span>
+            <button
+              type="button"
+              onClick={async () => {
+                await api.dismissEvent(prankEvent.id);
+                await onRefreshState();
+              }}
+              className="px-2 py-0.5 rounded bg-[#203018] text-white"
+            >
+              原諒佢
+            </button>
+          </div>
         )}
 
         {/* 8-Second Thief Catch Overlay */}
@@ -213,13 +406,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             <div className="text-xs font-black text-amber-300 animate-pulse">
               🚨 抓包警報！有人想偷食雪櫃肉泥！({thiefSecLeft}s)
             </div>
-            <PixelCatSvg
-              breed={thiefEvent.visitor_breed}
-              stage="adult"
-              expression="happy"
-              size={64}
-              waddle
-            />
+            <PixelCatSvg breed={thiefEvent.visitor_breed} stage="adult" expression="happy" size={64} waddle />
             <div className="text-[11px] font-bold">{thiefEvent.message}</div>
             <button
               type="button"
@@ -251,42 +438,68 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           </div>
         )}
 
-        {/* Main Cat (clickable to meow/purr) */}
-        {activeHw ? (
-          <div className="flex flex-col items-center gap-1 mt-4">
-            <div className="text-xs font-black">🎒 出門做緊功課...</div>
-            <div className="text-[10px] font-bold text-[#445a34] text-center px-4">
-              {activeHw.title}
+        {/* Main Cat + Co-op Playdate Friend Cat */}
+        <div className="relative z-10 flex items-end justify-center gap-2 mt-5">
+          {activeHw ? (
+            <div className="flex flex-col items-center gap-1 bg-[#d9e4be]/90 border border-[#203018] rounded p-2">
+              <div className="text-xs font-black">🎒 出門做緊功課...</div>
+              <div className="text-[10px] font-bold text-[#445a34] text-center">{activeHw.title}</div>
+              <button
+                type="button"
+                onClick={() => setActiveGame('dream')}
+                className="px-2 py-0.5 rounded bg-[#203018] text-[#c7d3a8] text-[10px] font-black"
+              >
+                🌙 潛入夢境跑酷
+              </button>
             </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              if (cat.mood >= 70) playPurr();
-              else playMeow();
-            }}
-            className="mt-4 focus:outline-none active:scale-95 transition-transform"
-            title="摸下貓咪"
-          >
-            <PixelCatSvg
-              breed={cat.breed}
-              variant={cat.variant}
-              stage={cat.stage}
-              adultForm={cat.adult_form}
-              expression={expression}
-              equippedItem={cat.equipped_item}
-              size={104}
-            />
-          </button>
-        )}
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (cat.mood >= 70) playPurr();
+                else playMeow();
+              }}
+              className="focus:outline-none active:scale-95 transition-transform"
+              title="摸下貓咪"
+            >
+              <PixelCatSvg
+                breed={cat.breed}
+                variant={cat.variant}
+                stage={cat.stage}
+                adultForm={cat.adult_form}
+                expression={expression}
+                equippedItem={cat.equipped_item}
+                activeEffect={effectiveVisual}
+                peekingInBox={peekingBox}
+                size={98}
+              />
+            </button>
+          )}
 
-        {/* Corner Litter Box (貓砂盆) */}
+          {activePlaydate && (
+            <div className="flex flex-col items-center">
+              <span className="text-[8px] font-black bg-[#e3ecd0] border border-[#203018] rounded px-1">
+                🤝 {activePlaydate.guest_cat_name} (+30%🪙)
+              </span>
+              <PixelCatSvg
+                breed={activePlaydate.guest_breed}
+                variant={activePlaydate.guest_variant}
+                stage={activePlaydate.guest_stage}
+                adultForm={activePlaydate.guest_adult_form}
+                equippedItem={activePlaydate.guest_equipped_item}
+                size={72}
+                waddle
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Corner Litter Box */}
         <button
           type="button"
           onClick={() => runAction('scoop_poop')}
           title="點擊鏟屎"
-          className="absolute bottom-1.5 right-1.5 bg-[#d9e4be] border-2 border-[#203018] rounded px-2 py-1 flex items-center gap-1 text-[10px] font-black active:scale-95"
+          className="absolute bottom-1.5 right-1.5 z-10 bg-[#d9e4be] border-2 border-[#203018] rounded px-2 py-1 flex items-center gap-1 text-[10px] font-black active:scale-95"
         >
           <span>🪣 貓砂盆</span>
           {cat.poop_count > 0 ? (
@@ -333,11 +546,11 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           disabled={busy || cat.stage === 'egg'}
           onClick={() => {
             playButtonBeep();
-            setPlayingTeaser(true);
+            setShowGameMenu((v) => !v);
           }}
-          className="py-1.5 px-1 rounded bg-[#d9e4be] border-2 border-[#203018] text-[11px] font-black active:translate-y-0.5 disabled:opacity-40"
+          className="py-1.5 px-1 rounded bg-[#e06d53] text-white border-2 border-[#203018] text-[11px] font-black active:translate-y-0.5 disabled:opacity-40"
         >
-          🪶 逗貓棒遊戲
+          🎮 小遊戲
         </button>
         <button
           type="button"
@@ -357,11 +570,92 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             playButtonBeep();
             void runAction('groom');
           }}
-          className="col-span-2 py-1.5 px-1 rounded bg-[#d9e4be] border-2 border-[#203018] text-[11px] font-black active:translate-y-0.5 disabled:opacity-50"
+          className="py-1.5 px-1 rounded bg-[#d9e4be] border-2 border-[#203018] text-[11px] font-black active:translate-y-0.5 disabled:opacity-50"
         >
           ✨ {groomLabel}
         </button>
+        <button
+          type="button"
+          disabled={cat.stage === 'egg'}
+          onClick={() => {
+            playButtonBeep();
+            setActiveGame('dream');
+          }}
+          className="py-1.5 px-1 rounded bg-[#d9e4be] border-2 border-[#203018] text-[11px] font-black active:translate-y-0.5 disabled:opacity-40"
+        >
+          🌙 潛入夢境
+        </button>
       </div>
+
+      {/* Mini-game Selector Popup */}
+      {showGameMenu && (
+        <div className="absolute bottom-20 left-2 right-2 z-20 bg-[#203018] text-[#c7d3a8] border-2 border-white rounded p-2 flex flex-col gap-1.5">
+          <div className="flex justify-between text-xs font-black">
+            <span>揀選 15 秒快節奏小遊戲：</span>
+            <button type="button" onClick={() => setShowGameMenu(false)}>✕</button>
+          </div>
+          <div className="grid grid-cols-3 gap-1 text-[10px] font-black">
+            <button type="button" onClick={() => { setShowGameMenu(false); setActiveGame('teaser'); }} className="py-1.5 rounded bg-[#445a34]">🪶 逗貓棒</button>
+            <button type="button" onClick={() => { setShowGameMenu(false); setActiveGame('push_cup'); }} className="py-1.5 rounded bg-[#445a34]">🥛 推水杯</button>
+            <button type="button" onClick={() => { setShowGameMenu(false); setActiveGame('swat_fur'); }} className="py-1.5 rounded bg-[#445a34]">💨 拍浮毛</button>
+          </div>
+        </div>
+      )}
+
+      {/* Shop / Wardrobe / Gacha Modal */}
+      {showShop && (
+        <ShopWardrobeModal
+          player={player}
+          cat={cat}
+          inventory={inventory}
+          materials={materials}
+          onUpdateState={onUpdateState}
+          onClose={() => setShowShop(false)}
+        />
+      )}
+
+      {/* Photo Album Modal */}
+      {showAlbum && (
+        <div className="absolute inset-0 z-30 bg-[#c7d3a8] p-2.5 flex flex-col gap-2">
+          <div className="flex justify-between border-b-2 border-[#203018] pb-1 text-xs font-black">
+            <span>📷 {cat.name} 嘅成長相簿</span>
+            <button type="button" onClick={() => setShowAlbum(false)} className="px-2 py-0.5 rounded bg-[#203018] text-white text-[10px]">關閉</button>
+          </div>
+          <div className="flex-1 overflow-y-auto flex flex-col gap-1.5">
+            {album.length === 0 ? (
+              <div className="text-[10px] text-[#445a34] text-center py-8 font-bold">
+                暫時未有相片！等隨機搞笑事件出現時撳「📸 影相留念」啦！
+              </div>
+            ) : (
+              album.map((p) => (
+                <div key={p.id} className="bg-[#d9e4be] border border-[#203018] rounded p-2 text-[10px]">
+                  <div className="font-black">📸 {p.caption}</div>
+                  <div className="text-[9px] text-[#445a34]">
+                    {new Date(p.createdAt).toLocaleString('zh-HK')}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Gift Unboxing Modal */}
+      {openedGiftResult && (
+        <div className="absolute inset-0 z-30 bg-[#203018]/90 text-[#c7d3a8] p-4 flex flex-col items-center justify-center gap-3 text-center">
+          <div className="text-4xl animate-bounce">🎁✨</div>
+          <div className="text-xs font-black">收到來自 {openedGiftResult.sender} 嘅禮物！</div>
+          <div className="text-sm font-black text-amber-300">獲得：【{openedGiftResult.item}】</div>
+          <div className="text-[11px] bg-[#445a34] rounded px-3 py-1.5">「{openedGiftResult.msg}」</div>
+          <button
+            type="button"
+            onClick={() => setOpenedGiftResult(null)}
+            className="px-4 py-1.5 rounded bg-[#c7d3a8] text-[#203018] text-xs font-black"
+          >
+            收好禮物！
+          </button>
+        </div>
+      )}
     </div>
   );
 };

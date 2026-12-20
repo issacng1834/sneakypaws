@@ -2,22 +2,29 @@
 
 import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { BREED_MAP } from '@/lib/gameData';
+import { BREED_MAP, ITEM_INFO, MATERIAL_INFO } from '@/lib/gameData';
 import { playAlert, playButtonBeep, playFail, playSuccess } from '@/lib/sound';
-import type { Cat, GuestbookEntry, Player } from '@/lib/types';
+import type { Cat, GuestbookEntry, InventoryItem, MaterialItem, Player } from '@/lib/types';
 import { PixelCatSvg } from './PixelCatSvg';
 
 interface VisitPanelProps {
   myAcademyId: string;
   myGuestbook: GuestbookEntry[];
+  inventory: InventoryItem[];
+  materials: MaterialItem[];
   onRefreshMyState: () => Promise<void>;
 }
 
 export const VisitPanel: React.FC<VisitPanelProps> = ({
   myAcademyId,
   myGuestbook,
+  inventory,
+  materials,
   onRefreshMyState,
 }) => {
+  const [giftOpen, setGiftOpen] = useState(false);
+  const [giftCode, setGiftCode] = useState('');
+  const [giftMsg, setGiftMsg] = useState('送份小禮物畀你隻貓！');
   const [targetInput, setTargetInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -160,6 +167,7 @@ export const VisitPanel: React.FC<VisitPanelProps> = ({
               stage={visited.hostCat.stage}
               adultForm={visited.hostCat.adult_form}
               equippedItem={visited.hostCat.equipped_item}
+              activeEffect={visited.hostCat.active_effect}
               size={68}
             />
           </div>
@@ -204,6 +212,121 @@ export const VisitPanel: React.FC<VisitPanelProps> = ({
               💖 愛心幫手鏟屎
             </button>
           </div>
+
+          <div className="grid grid-cols-3 gap-1 text-[10px]">
+            <button
+              type="button"
+              onClick={async () => {
+                playSuccess();
+                try {
+                  const res = await api.invitePlaydate(myAcademyId, visited.hostPlayer.academy_id);
+                  setFeedback(res.message);
+                  await onRefreshMyState();
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : '邀請失敗');
+                }
+              }}
+              className="py-1 px-1 rounded bg-[#b5c493] border border-[#203018] font-black"
+            >
+              🤝 寄宿2h
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                playAlert();
+                try {
+                  const res = await api.sendPrank(visited.hostPlayer.academy_id, myAcademyId, 'prank_cucumber');
+                  setFeedback(res.message);
+                  await onRefreshMyState();
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : '整蠱失敗');
+                }
+              }}
+              className="py-1 px-1 rounded bg-[#d9e4be] border border-[#203018] font-black"
+            >
+              🥒 放青瓜
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                playAlert();
+                try {
+                  const res = await api.sendPrank(visited.hostPlayer.academy_id, myAcademyId, 'prank_catnip');
+                  setFeedback(res.message);
+                  await onRefreshMyState();
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : '整蠱失敗');
+                }
+              }}
+              className="py-1 px-1 rounded bg-[#d9e4be] border border-[#203018] font-black"
+            >
+              🌿 貓薄荷
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              playButtonBeep();
+              setGiftOpen((v) => !v);
+            }}
+            className="py-1 rounded bg-[#203018] text-[#c7d3a8] text-[10px] font-black"
+          >
+            🎁 打包送禮物盒畀 {visited.hostPlayer.nickname}
+          </button>
+
+          {giftOpen && (
+            <div className="bg-[#e3ecd0] border border-[#203018] rounded p-1.5 flex flex-col gap-1 text-[10px]">
+              <select
+                value={giftCode}
+                onChange={(e) => setGiftCode(e.target.value)}
+                className="px-1.5 py-1 rounded bg-white border border-[#203018] font-bold"
+              >
+                <option value="">-- 揀選飾物／傢俬／料理 --</option>
+                {inventory
+                  .filter((i) => i.quantity > 0 && ITEM_INFO[i.item_id])
+                  .map((i) => (
+                    <option key={`inv:${i.item_id}`} value={`inventory:${i.item_id}`}>
+                      {ITEM_INFO[i.item_id].icon} {ITEM_INFO[i.item_id].name} (x{i.quantity})
+                    </option>
+                  ))}
+                {materials
+                  .filter((m) => m.quantity > 0 && MATERIAL_INFO[m.material_code])
+                  .map((m) => (
+                    <option key={`mat:${m.material_code}`} value={`material:${m.material_code}`}>
+                      {MATERIAL_INFO[m.material_code].icon} {MATERIAL_INFO[m.material_code].name} (x{m.quantity})
+                    </option>
+                  ))}
+              </select>
+              <input
+                type="text"
+                maxLength={50}
+                value={giftMsg}
+                onChange={(e) => setGiftMsg(e.target.value)}
+                placeholder="寫句禮物留言…"
+                className="px-1.5 py-1 rounded bg-white border border-[#203018]"
+              />
+              <button
+                type="button"
+                disabled={!giftCode}
+                onClick={async () => {
+                  const [itemType, itemCode] = giftCode.split(':') as ['inventory' | 'material', string];
+                  try {
+                    const res = await api.sendGift(myAcademyId, visited.hostPlayer.academy_id, itemType, itemCode, giftMsg);
+                    playSuccess();
+                    setFeedback(res.message);
+                    setGiftOpen(false);
+                    await onRefreshMyState();
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : '送禮失敗');
+                  }
+                }}
+                className="py-1 rounded bg-[#e06d53] text-white font-black disabled:opacity-40"
+              >
+                寄出禮物盒！
+              </button>
+            </div>
+          )}
 
           <div className="bg-[#d9e4be] border border-[#203018] rounded p-1.5 flex-1 overflow-y-auto">
             <div className="text-[10px] font-black mb-1">📝 對方訪客留言簿</div>

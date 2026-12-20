@@ -1,5 +1,5 @@
-import { HOMEWORK_POOL, ITEMS, generateHomeworkDiary } from './gameData';
-import type { AdultForm, CatRow, CatStage, DailyHomeworkRow, PlayerRow, RoomEventRow } from './types';
+import { HK_MAPS, HOMEWORK_POOL, ITEMS, MATERIALS, computeMbti, generateHomeworkDiary, generateMeowgramPost } from './gameData';
+import type { AdultForm, CatRow, CatStage, DailyHomeworkRow, ExpeditionRow, PlayerRow, RoomEventRow } from './types';
 
 export function getHkDateString(nowMs: number): string {
   const hkMs = nowMs + 8 * 3600 * 1000;
@@ -204,12 +204,21 @@ export async function settlePlayerState(
       );
     }
 
+    let activeEffect = cat.active_effect;
+    let effectExpiresAt = cat.effect_expires_at || 0;
+    if (activeEffect && effectExpiresAt <= nowMs) {
+      activeEffect = null;
+      effectExpiresAt = 0;
+    }
+
+    const mbti = computeMbti({ ...cat, mood, hygiene }, freshPlayer);
+
     await db
       .prepare(
         `UPDATE cats
          SET stage = ?, adult_form = ?, hunger = ?, mood = ?, hygiene = ?,
              poop_count = ?, is_sick = ?, churu_used_today = ?, churu_date = ?,
-             last_poop_at = ?, last_settled_at = ?
+             last_poop_at = ?, last_settled_at = ?, active_effect = ?, effect_expires_at = ?, mbti = ?
          WHERE academy_id = ?`
       )
       .bind(
@@ -224,6 +233,9 @@ export async function settlePlayerState(
         churuDate,
         lastPoopAt,
         nowMs,
+        activeEffect,
+        effectExpiresAt,
+        mbti,
         academyId
       )
       .run();
@@ -234,6 +246,11 @@ export async function settlePlayerState(
   // 2. Ensure today's 3 daily homeworks & auto-complete finished ones
   let homeworks = await ensureDailyHomeworks(db, academyId, hkDate);
   if (cat) {
+    const activePlaydate = await db
+      .prepare('SELECT id FROM playdates WHERE (host_id = ? OR guest_id = ?) AND expires_at > ? LIMIT 1')
+      .bind(academyId, academyId, nowMs)
+      .first();
+
     for (const hw of homeworks) {
       if (hw.status === 'in_progress' && hw.ends_at !== null && nowMs >= hw.ends_at) {
         const template = HOMEWORK_POOL.find((t) => t.id === hw.template_id);
@@ -252,6 +269,11 @@ export async function settlePlayerState(
         if (hw.equipped_item === 'bowtie') credits = Math.round(credits * 1.25);
         if (hw.equipped_item === 'fish_charm') coins = Math.round(coins * 1.3);
 
+        // Co-op playdate +30% coin bonus
+        if (activePlaydate) {
+          coins = Math.round(coins * 1.3);
+        }
+
         // Rare item drop chance
         const rareChance =
           (cat.breed === 'sphynx' ? 0.45 : 0.2) +
@@ -259,7 +281,7 @@ export async function settlePlayerState(
         const roll = ((hashSeed(`${academyId}:${hw.id}:${hw.ends_at}`) % 100) / 100);
         let rewardItem: string | null = null;
         if (roll < rareChance) {
-          const itemKeys = Object.keys(ITEMS);
+          const itemKeys = Object.keys(ITEMS).filter((k) => ITEMS[k].category === 'accessory');
           const pickIdx = hashSeed(`${hw.id}:${cat.breed}`) % itemKeys.length;
           rewardItem = itemKeys[pickIdx];
         }
@@ -283,6 +305,46 @@ export async function settlePlayerState(
       }
     }
     homeworks = await ensureDailyHomeworks(db, academyId, hkDate);
+
+    // 3. Auto-complete finished expeditions
+    const finishedExps = await db
+      .prepare("SELECT * FROM expeditions WHERE academy_id = ? AND status = 'in_progress' AND ends_at <= ?")
+      .bind(academyId, nowMs)
+      .all<ExpeditionRow>();
+
+    for (const exp of finishedExps.results) {
+      const map = HK_MAPS[exp.map_id] || HK_MAPS.estate_alley;
+      const pool = map.pool;
+      const idx1 = hashSeed(`${exp.id}:${exp.started_at}:1`) % pool.length;
+      const idx2 = hashSeed(`${exp.id}:${exp.ends_at}:2`) % pool.length;
+      const loot = [pool[idx1], pool[idx2]];
+      const names = loot.map((c) => MATERIALS[c]?.name || c).join('、');
+      const partnerText = exp.partner_name ? `同好友 ${exp.partner_name} 一齊` : '獨自';
+      const logText = `${cat.name} ${partnerText}去「${map.name}」探險返嚟，執到【${names}】！`;
+
+      await db
+        .prepare("UPDATE expeditions SET status = 'completed', loot_json = ?, log_text = ? WHERE id = ?")
+        .bind(JSON.stringify(loot), logText, exp.id)
+        .run();
+    }
+
+    // 4. Ensure daily MeowGram auto-post
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO meowgram_posts (academy_id, nickname, cat_name, breed, mbti, hk_date, content, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        academyId,
+        freshPlayer.nickname,
+        cat.name,
+        cat.breed,
+        cat.mbti || 'INTJ',
+        hkDate,
+        generateMeowgramPost(cat, cat.mbti || 'INTJ'),
+        nowMs
+      )
+      .run();
   }
 
   return { player: freshPlayer, cat, homeworks };

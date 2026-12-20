@@ -44,6 +44,11 @@ export interface CatRow {
   last_poop_at: number;
   last_settled_at: number;
   equipped_item: string | null;
+  equipped_furniture: string;
+  active_effect: string | null;
+  effect_expires_at: number;
+  mbti: string;
+  photo_album: string;
 }
 
 export interface InventoryRow {
@@ -79,7 +84,7 @@ export interface RoomEventRow {
   visitor_nickname: string;
   visitor_breed: BreedId;
   visitor_cat_name: string;
-  event_type: 'steal_churu' | 'help_scoop' | 'thank_heart';
+  event_type: 'steal_churu' | 'help_scoop' | 'thank_heart' | 'prank_cucumber' | 'prank_catnip';
   status: 'pending' | 'caught' | 'succeeded' | 'acknowledged';
   created_at: number;
   expires_at: number;
@@ -109,5 +114,98 @@ export interface ParkDuelRow {
   winner_id: string | null;
   winner_nickname: string | null;
   winner_reaction_ms: number | null;
+  created_at: number;
+}
+
+export interface PlaydateRow {
+  id: number;
+  host_id: string;
+  guest_id: string;
+  guest_nickname: string;
+  guest_cat_name: string;
+  guest_breed: BreedId;
+  guest_variant: string;
+  guest_stage: CatStage;
+  guest_adult_form: AdultForm;
+  guest_equipped_item: string | null;
+  started_at: number;
+  expires_at: number;
+}
+
+export interface GiftBoxRow {
+  id: number;
+  sender_id: string;
+  sender_nickname: string;
+  recipient_id: string;
+  item_type: string;
+  item_code: string;
+  message: string;
+  status: 'unopened' | 'opened';
+  created_at: number;
+}
+
+export interface ExpeditionRow {
+  id: number;
+  academy_id: string;
+  map_id: string;
+  partner_id: string | null;
+  partner_name: string | null;
+  status: 'in_progress' | 'completed' | 'claimed';
+  started_at: number;
+  ends_at: number;
+  loot_json: string | null;
+  log_text: string | null;
+}
+
+export interface MaterialRow {
+  id: number;
+  academy_id: string;
+  material_code: string;
+  quantity: number;
+}
+
+export interface FleaMarketRow {
+  id: number;
+  seller_room_id: string;
+  seller_nickname: string;
+  item_type: string;
+  item_code: string;
+  price: number;
+  status: 'listed' | 'sold' | 'cancelled';
+  buyer_room_id: string | null;
+  created_at: number;
+}
+
+export interface GangRow {
+  gang_code: string;
+  name: string;
+  leader_id: string;
+  total_credits: number;
+  base_coins: number;
+  unlocked_bg: string;
+  weekly_title: string;
+  created_at: number;
+}
+
+export interface GangMemberRow {
+  gang_code: string;
+  academy_id: string;
+  nickname: string;
+  contributed_coins: number;
+  contributed_credits: number;
+  joined_at: number;
+}
+
+export interface MeowgramPostRow {
+  id: number;
+  academy_id: string;
+  nickname: string;
+  cat_name: string;
+  breed: BreedId;
+  mbti: string;
+  hk_date: string;
+  content: string;
+  likes_count: number;
+  comments_json: string;
   created_at: number;
 }

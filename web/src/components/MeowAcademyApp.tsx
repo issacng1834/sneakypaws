@@ -13,10 +13,12 @@ import {
 import { isMuted, setMuted } from '@/lib/sound';
 import type { BreedId, DailyHomework, GameStatePayload } from '@/lib/types';
 import { CentralPark } from './CentralPark';
+import { ExpeditionAlchemyPanel } from './ExpeditionAlchemyPanel';
 import { type ActiveTab, HandheldShell } from './HandheldShell';
 import { HomeworkPanel } from './HomeworkModal';
 import { AdoptScreen, LoginScreen } from './LoginAndAdopt';
 import { RoomScreen } from './RoomScreen';
+import { SocialHubPanel } from './SocialHubPanel';
 import { VisitPanel } from './VisitPanel';
 
 const SESSION_KEY = 'sneakypaws_session_v1';
@@ -225,8 +227,12 @@ export const MeowAcademyApp: React.FC = () => {
         <RoomScreen
           player={gameState.player}
           cat={gameState.cat}
+          inventory={gameState.inventory}
+          materials={gameState.materials || []}
           homeworks={gameState.homeworks}
           pendingEvents={gameState.pendingEvents || []}
+          activePlaydate={gameState.activePlaydate || null}
+          unopenedGifts={gameState.unopenedGifts || []}
           serverTime={gameState.serverTime}
           notifEnabled={notifEnabled}
           muted={muted}
@@ -236,6 +242,11 @@ export const MeowAcademyApp: React.FC = () => {
           onAction={handleAction}
           onCatchThief={handleCatchThief}
           onThankHelper={handleThankHelper}
+          onUpdateState={(next, msg) => {
+            setGameState(next);
+            if (msg) showToast(msg);
+          }}
+          onRefreshState={refreshState}
           onNotify={showToast}
           toast={toast}
         />
@@ -252,10 +263,22 @@ export const MeowAcademyApp: React.FC = () => {
         />
       )}
 
+      {gameState && gameState.cat && activeTab === 'expedition' && (
+        <ExpeditionAlchemyPanel
+          academyId={gameState.player.academy_id}
+          activeExpedition={gameState.activeExpedition || null}
+          materials={gameState.materials || []}
+          serverTime={gameState.serverTime}
+          onRefreshState={refreshState}
+        />
+      )}
+
       {gameState && gameState.cat && activeTab === 'visit' && (
         <VisitPanel
           myAcademyId={gameState.player.academy_id}
           myGuestbook={gameState.guestbook || []}
+          inventory={gameState.inventory}
+          materials={gameState.materials || []}
           onRefreshMyState={refreshState}
         />
       )}
@@ -263,7 +286,17 @@ export const MeowAcademyApp: React.FC = () => {
       {gameState && gameState.cat && activeTab === 'park' && (
         <CentralPark
           myAcademyId={gameState.player.academy_id}
+          inventory={gameState.inventory}
+          materials={gameState.materials || []}
           onRefreshMyState={refreshState}
+        />
+      )}
+
+      {gameState && gameState.cat && activeTab === 'social' && (
+        <SocialHubPanel
+          player={gameState.player}
+          cat={gameState.cat}
+          onRefreshState={refreshState}
         />
       )}
     </HandheldShell>

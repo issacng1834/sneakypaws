@@ -3,7 +3,7 @@
 import React from 'react';
 import { playButtonBeep } from '@/lib/sound';
 
-export type ActiveTab = 'room' | 'homework' | 'visit' | 'park';
+export type ActiveTab = 'room' | 'homework' | 'expedition' | 'visit' | 'park' | 'social';
 
 interface HandheldShellProps {
   children: React.ReactNode;
@@ -29,8 +29,10 @@ export const HandheldShell: React.FC<HandheldShellProps> = ({
   const tabs: Array<{ id: ActiveTab; label: string }> = [
     { id: 'room', label: '屋企' },
     { id: 'homework', label: '功課' },
+    { id: 'expedition', label: '探險' },
     { id: 'visit', label: '串門' },
     { id: 'park', label: '公園' },
+    { id: 'social', label: '動態' },
   ];
 
   const cycleTab = (dir: -1 | 1) => {
@@ -73,7 +75,7 @@ export const HandheldShell: React.FC<HandheldShellProps> = ({
 
         {/* Tab Bar (Menu Strip) */}
         {showTabs && onChangeTab && (
-          <div className="grid grid-cols-4 gap-1.5 px-1">
+          <div className="grid grid-cols-6 gap-1 px-0.5">
             {tabs.map((t) => {
               const active = activeTab === t.id;
               return (
@@ -84,7 +86,7 @@ export const HandheldShell: React.FC<HandheldShellProps> = ({
                     playButtonBeep();
                     onChangeTab(t.id);
                   }}
-                  className={`py-1.5 rounded-lg text-xs font-black border-2 border-[#3a342c] transition-transform active:translate-y-0.5 ${
+                  className={`py-1.5 rounded-lg text-[11px] font-black border-2 border-[#3a342c] transition-transform active:translate-y-0.5 ${
                     active
                       ? 'bg-[#e06d53] text-white shadow-[0_2px_0_#3a342c]'
                       : 'bg-[#e7dcc5] text-[#3a342c] hover:bg-[#ddd0b4]'

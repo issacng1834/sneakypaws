@@ -10,6 +10,8 @@ interface PixelCatSvgProps {
   adultForm?: AdultForm;
   expression?: CatExpression;
   equippedItem?: string | null;
+  activeEffect?: string | null;
+  peekingInBox?: boolean;
   size?: number;
   waddle?: boolean;
   className?: string;
@@ -101,11 +103,43 @@ export const PixelCatSvg: React.FC<PixelCatSvgProps> = ({
   adultForm = 'elegant',
   expression = 'breathing',
   equippedItem = null,
+  activeEffect = null,
+  peekingInBox = false,
   size = 112,
   waddle = false,
   className = '',
 }) => {
   const pal = getPalette(breed, variant);
+
+  const effectStyle: React.CSSProperties =
+    activeEffect === 'giant'
+      ? { transform: 'scale(1.22)' }
+      : activeEffect === 'rainbow'
+      ? { filter: 'hue-rotate(120deg) saturate(1.6)' }
+      : activeEffect === 'ghost'
+      ? { filter: 'invert(1)', opacity: 0.8 }
+      : {};
+
+  const effectAnim =
+    activeEffect === 'cucumber_shock'
+      ? '-translate-y-4 scale-y-110 transition-transform'
+      : activeEffect === 'catnip_high'
+      ? 'animate-spin'
+      : '';
+
+  // Peeking inside cardboard box easter egg
+  if (peekingInBox && stage !== 'egg') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 32 32" shapeRendering="crispEdges" className={className}>
+        <rect x="6" y="14" width="20" height="14" fill="#c2955e" stroke="#203018" strokeWidth="1" />
+        <rect x="5" y="12" width="22" height="3" fill="#d9ab73" stroke="#203018" strokeWidth="1" />
+        <rect x="11" y="17" width="3" height="2" fill="#f7e359" />
+        <rect x="18" y="17" width="3" height="2" fill="#f7e359" />
+        <rect x="12" y="17" width="1" height="2" fill="#111" />
+        <rect x="19" y="17" width="1" height="2" fill="#111" />
+      </svg>
+    );
+  }
 
   // 1. Egg Stage
   if (stage === 'egg') {
@@ -159,7 +193,8 @@ export const PixelCatSvg: React.FC<PixelCatSvgProps> = ({
       height={size}
       viewBox="0 0 32 32"
       shapeRendering="crispEdges"
-      className={`${animClass} ${className}`}
+      style={effectStyle}
+      className={`${animClass} ${effectAnim} ${className}`}
     >
       <g transform={isKitten ? 'translate(3, 5) scale(0.82)' : isPancake ? 'translate(0, 3)' : ''}>
         {/* Shadow */}
@@ -389,6 +424,35 @@ export const PixelCatSvg: React.FC<PixelCatSvgProps> = ({
           <>
             <rect x="4" y="19" width="4" height="2" fill="#5998c5" />
             <rect x="3" y="18" width="1" height="4" fill="#5998c5" />
+          </>
+        )}
+        {equippedItem === 'crown_mini' && (
+          <>
+            <rect x="12" y="5" width="8" height="3" fill="#f7c833" />
+            <rect x="12" y="4" width="1" height="1" fill="#f7c833" />
+            <rect x="15" y="4" width="2" height="1" fill="#f7c833" />
+            <rect x="19" y="4" width="1" height="1" fill="#f7c833" />
+          </>
+        )}
+        {equippedItem === 'rwb_scarf' && (
+          <>
+            <rect x="10" y="17" width="4" height="2" fill="#d93838" />
+            <rect x="14" y="17" width="4" height="2" fill="#ffffff" />
+            <rect x="18" y="17" width="4" height="2" fill="#2962c9" />
+          </>
+        )}
+        {equippedItem === 'fish_headband' && (
+          <>
+            <rect x="11" y="7" width="10" height="1" fill="#5998c5" />
+            <rect x="13" y="5" width="5" height="2" fill="#7ec0ee" />
+            <rect x="18" y="4" width="2" height="3" fill="#5998c5" />
+          </>
+        )}
+        {equippedItem === 'star_glasses' && (
+          <>
+            <rect x="10" y="11" width="4" height="3" fill="#f7c833" />
+            <rect x="18" y="11" width="4" height="3" fill="#f7c833" />
+            <rect x="14" y="12" width="4" height="1" fill="#203018" />
           </>
         )}
       </g>

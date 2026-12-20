@@ -1,12 +1,17 @@
 import { BREEDS, ITEMS, STARTER_ITEMS } from './gameData';
+import { handleExtraRoutes } from './routesExtra';
 import { clamp, getHkDateString, settlePlayerState } from './settlement';
 import type {
   BreedId,
   CatRow,
   Env,
+  ExpeditionRow,
+  GiftBoxRow,
   GuestbookRow,
   InventoryRow,
+  MaterialRow,
   ParkDuelRow,
+  PlaydateRow,
   PlayerRow,
   RoomEventRow,
 } from './types';
@@ -198,16 +203,42 @@ export default {
           .bind(academyId)
           .all<GuestbookRow>();
 
+        const materials = await env.DB.prepare('SELECT * FROM inventory_materials WHERE academy_id = ?')
+          .bind(academyId)
+          .all<MaterialRow>();
+
+        const activePlaydate = await env.DB.prepare(
+          'SELECT * FROM playdates WHERE host_id = ? AND expires_at > ? ORDER BY id DESC LIMIT 1'
+        )
+          .bind(academyId, nowMs)
+          .first<PlaydateRow>();
+
+        const unopenedGifts = await env.DB.prepare(
+          "SELECT * FROM gift_boxes WHERE recipient_id = ? AND status = 'unopened' ORDER BY created_at DESC LIMIT 10"
+        )
+          .bind(academyId)
+          .all<GiftBoxRow>();
+
+        const activeExpedition = await env.DB.prepare(
+          "SELECT * FROM expeditions WHERE academy_id = ? AND status IN ('in_progress', 'completed') ORDER BY id DESC LIMIT 1"
+        )
+          .bind(academyId)
+          .first<ExpeditionRow>();
+
         return jsonResponse(
           {
             serverTime: nowMs,
             player: state.player,
             cat: state.cat,
             inventory: inv.results,
+            materials: materials.results,
             homeworks: state.homeworks,
             pendingEvents: pendingEvents.results,
             recentEvents: recentEvents.results,
             guestbook: guestbook.results,
+            activePlaydate: activePlaydate || null,
+            unopenedGifts: unopenedGifts.results,
+            activeExpedition: activeExpedition || null,
           },
           env
         );
@@ -809,7 +840,7 @@ export default {
         const onlineCutoff = nowMs - 15_000;
         const onlinePlayers = await env.DB.prepare(
           `SELECT p.academy_id, p.nickname, p.park_phrase, p.park_phrase_at, p.last_active_at,
-                  c.name as cat_name, c.breed, c.variant, c.stage, c.adult_form, c.equipped_item
+                  c.name as cat_name, c.breed, c.variant, c.stage, c.adult_form, c.equipped_item, c.active_effect
            FROM players p
            JOIN cats c ON c.academy_id = p.academy_id
            WHERE p.last_active_at >= ?
@@ -939,6 +970,17 @@ export default {
 
         return jsonResponse({ serverTime: nowMs, duel: updatedDuel }, env);
       }
+
+      const extra = await handleExtraRoutes(
+        request,
+        env,
+        path,
+        url,
+        nowMs,
+        jsonResponse,
+        errorResponse
+      );
+      if (extra) return extra;
 
       return errorResponse('API 路徑不存在', env, 404);
     } catch (err) {

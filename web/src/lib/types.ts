@@ -21,6 +21,14 @@ export interface Player {
   created_at: number;
 }
 
+export interface PhotoEntry {
+  id: number;
+  caption: string;
+  breed: BreedId;
+  stage: CatStage;
+  createdAt: number;
+}
+
 export interface Cat {
   academy_id: string;
   name: string;
@@ -40,12 +48,24 @@ export interface Cat {
   last_poop_at: number;
   last_settled_at: number;
   equipped_item: string | null;
+  equipped_furniture?: string;
+  active_effect?: string | null;
+  effect_expires_at?: number;
+  mbti?: string;
+  photo_album?: string;
 }
 
 export interface InventoryItem {
   id?: number;
   academy_id: string;
   item_id: string;
+  quantity: number;
+}
+
+export interface MaterialItem {
+  id?: number;
+  academy_id: string;
+  material_code: string;
   quantity: number;
 }
 
@@ -75,7 +95,7 @@ export interface RoomEvent {
   visitor_nickname: string;
   visitor_breed: BreedId;
   visitor_cat_name: string;
-  event_type: 'steal_churu' | 'help_scoop' | 'thank_heart';
+  event_type: 'steal_churu' | 'help_scoop' | 'thank_heart' | 'prank_cucumber' | 'prank_catnip';
   status: 'pending' | 'caught' | 'succeeded' | 'acknowledged';
   created_at: number;
   expires_at: number;
@@ -94,6 +114,91 @@ export interface GuestbookEntry {
   created_at: number;
 }
 
+export interface Playdate {
+  id: number;
+  host_id: string;
+  guest_id: string;
+  guest_nickname: string;
+  guest_cat_name: string;
+  guest_breed: BreedId;
+  guest_variant: string;
+  guest_stage: CatStage;
+  guest_adult_form: AdultForm;
+  guest_equipped_item: string | null;
+  started_at: number;
+  expires_at: number;
+}
+
+export interface GiftBox {
+  id: number;
+  sender_id: string;
+  sender_nickname: string;
+  recipient_id: string;
+  item_type: 'inventory' | 'material';
+  item_code: string;
+  message: string;
+  status: 'unopened' | 'opened';
+  created_at: number;
+}
+
+export interface Expedition {
+  id: number;
+  academy_id: string;
+  map_id: string;
+  partner_id: string | null;
+  partner_name: string | null;
+  status: 'in_progress' | 'completed' | 'claimed';
+  started_at: number;
+  ends_at: number;
+  loot_json: string | null;
+  log_text: string | null;
+}
+
+export interface FleaListing {
+  id: number;
+  seller_room_id: string;
+  seller_nickname: string;
+  item_type: 'inventory' | 'material';
+  item_code: string;
+  price: number;
+  status: string;
+  created_at: number;
+}
+
+export interface Gang {
+  gang_code: string;
+  name: string;
+  leader_id: string;
+  total_credits: number;
+  base_coins: number;
+  unlocked_bg: string;
+  weekly_title: string;
+  created_at: number;
+}
+
+export interface GangMember {
+  gang_code: string;
+  academy_id: string;
+  nickname: string;
+  contributed_coins: number;
+  contributed_credits: number;
+  joined_at: number;
+}
+
+export interface MeowgramPost {
+  id: number;
+  academy_id: string;
+  nickname: string;
+  cat_name: string;
+  breed: BreedId;
+  mbti: string;
+  hk_date: string;
+  content: string;
+  likes_count: number;
+  comments_json: string;
+  created_at: number;
+}
+
 export interface ParkCat {
   academy_id: string;
   nickname: string;
@@ -106,6 +211,7 @@ export interface ParkCat {
   stage: CatStage;
   adult_form: AdultForm;
   equipped_item: string | null;
+  active_effect?: string | null;
 }
 
 export interface ParkDuel {
@@ -127,8 +233,12 @@ export interface GameStatePayload {
   player: Player;
   cat: Cat | null;
   inventory: InventoryItem[];
+  materials?: MaterialItem[];
   homeworks: DailyHomework[];
   pendingEvents?: RoomEvent[];
   recentEvents?: RoomEvent[];
   guestbook?: GuestbookEntry[];
+  activePlaydate?: Playdate | null;
+  unopenedGifts?: GiftBox[];
+  activeExpedition?: Expedition | null;
 }

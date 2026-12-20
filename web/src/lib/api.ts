@@ -2,9 +2,16 @@ import type {
   BreedId,
   Cat,
   DailyHomework,
+  Expedition,
+  FleaListing,
   GameStatePayload,
+  Gang,
+  GangMember,
+  GiftBox,
   GuestbookEntry,
   InventoryItem,
+  MaterialItem,
+  MeowgramPost,
   ParkCat,
   ParkDuel,
   Player,
@@ -661,5 +668,162 @@ export const api = {
     store.players[academyId].coins += 25;
     saveLocalStore(store);
     return { serverTime: now, duel };
+  },
+
+  // --- v2 Extended APIs ---
+  async buyShopItem(academyId: string, itemId: string): Promise<GameStatePayload & { toast?: string }> {
+    return fetchJson('/api/shop/buy', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, itemId }),
+    });
+  },
+
+  async equipWardrobe(academyId: string, itemId: string, kind: 'accessory' | 'furniture'): Promise<GameStatePayload> {
+    return fetchJson('/api/wardrobe/equip', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, itemId, kind }),
+    });
+  },
+
+  async spinGacha(academyId: string): Promise<GameStatePayload & { wonItem?: { id: string; name: string } }> {
+    return fetchJson('/api/gacha/spin', {
+      method: 'POST',
+      body: JSON.stringify({ academyId }),
+    });
+  },
+
+  async useConsumable(academyId: string, source: 'inventory' | 'material', code: string): Promise<GameStatePayload & { toast?: string }> {
+    return fetchJson('/api/consumable/use', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, source, code }),
+    });
+  },
+
+  async savePhoto(academyId: string, caption: string): Promise<GameStatePayload & { toast?: string }> {
+    return fetchJson('/api/photo/save', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, caption }),
+    });
+  },
+
+  async submitMinigame(academyId: string, game: 'push_cup' | 'swat_fur' | 'dream_runner', score: number): Promise<GameStatePayload & { toast?: string }> {
+    return fetchJson('/api/minigame/submit', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, game, score }),
+    });
+  },
+
+  async invitePlaydate(hostId: string, friendId: string): Promise<{ serverTime: number; message: string }> {
+    return fetchJson('/api/playdate/invite', {
+      method: 'POST',
+      body: JSON.stringify({ hostId, friendId }),
+    });
+  },
+
+  async sendPrank(targetId: string, visitorId: string, prankId: 'prank_cucumber' | 'prank_catnip'): Promise<{ serverTime: number; message: string }> {
+    return fetchJson(`/api/visit/${encodeURIComponent(targetId)}/prank`, {
+      method: 'POST',
+      body: JSON.stringify({ visitorId, prankId }),
+    });
+  },
+
+  async dismissEvent(eventId: number): Promise<{ ok: boolean }> {
+    return fetchJson(`/api/visit/event/${eventId}/dismiss`, { method: 'POST', body: '{}' });
+  },
+
+  async sendGift(senderId: string, recipientId: string, itemType: 'inventory' | 'material', itemCode: string, message: string): Promise<{ message: string }> {
+    return fetchJson('/api/gift/send', {
+      method: 'POST',
+      body: JSON.stringify({ senderId, recipientId, itemType, itemCode, message }),
+    });
+  },
+
+  async openGift(giftId: number, recipientId: string): Promise<{ gift: GiftBox; itemLabel: string }> {
+    return fetchJson(`/api/gift/${giftId}/open`, {
+      method: 'POST',
+      body: JSON.stringify({ recipientId }),
+    });
+  },
+
+  async startExpedition(academyId: string, mapId: string, partnerId?: string): Promise<{ expedition: Expedition }> {
+    return fetchJson('/api/expedition/start', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, mapId, partnerId }),
+    });
+  },
+
+  async claimExpedition(academyId: string, expeditionId: number): Promise<{ logText: string; materials: MaterialItem[] }> {
+    return fetchJson('/api/expedition/claim', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, expeditionId }),
+    });
+  },
+
+  async craftAlchemy(academyId: string, materials: string[]): Promise<{ resultDish: { code: string; name: string }; materials: MaterialItem[] }> {
+    return fetchJson('/api/alchemy/craft', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, materials }),
+    });
+  },
+
+  async getMarket(): Promise<{ listings: FleaListing[] }> {
+    return fetchJson('/api/market');
+  },
+
+  async listMarket(academyId: string, itemType: 'inventory' | 'material', itemCode: string, price: number): Promise<{ message: string }> {
+    return fetchJson('/api/market/list', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, itemType, itemCode, price }),
+    });
+  },
+
+  async buyMarket(buyerId: string, listingId: number): Promise<{ message: string }> {
+    return fetchJson('/api/market/buy', {
+      method: 'POST',
+      body: JSON.stringify({ buyerId, listingId }),
+    });
+  },
+
+  async getGang(academyId: string): Promise<{ myGang: Gang | null; members: GangMember[]; topGangs: Gang[] }> {
+    return fetchJson(`/api/gang?academy_id=${encodeURIComponent(academyId)}`);
+  },
+
+  async createGang(academyId: string, name: string): Promise<{ gangCode: string; message: string }> {
+    return fetchJson('/api/gang/create', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, name }),
+    });
+  },
+
+  async joinGang(academyId: string, gangCode: string): Promise<{ message: string }> {
+    return fetchJson('/api/gang/join', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, gangCode }),
+    });
+  },
+
+  async donateGang(academyId: string, amount: number): Promise<{ message: string }> {
+    return fetchJson('/api/gang/donate', {
+      method: 'POST',
+      body: JSON.stringify({ academyId, amount }),
+    });
+  },
+
+  async getMeowgram(): Promise<{ posts: MeowgramPost[] }> {
+    return fetchJson('/api/meowgram');
+  },
+
+  async likeMeowgram(postId: number): Promise<{ ok: boolean }> {
+    return fetchJson('/api/meowgram/like', {
+      method: 'POST',
+      body: JSON.stringify({ postId }),
+    });
+  },
+
+  async commentMeowgram(postId: number, nickname: string, text: string): Promise<{ ok: boolean }> {
+    return fetchJson('/api/meowgram/comment', {
+      method: 'POST',
+      body: JSON.stringify({ postId, nickname, text }),
+    });
   },
 };
