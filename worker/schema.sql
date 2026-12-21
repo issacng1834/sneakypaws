@@ -1,234 +1,5 @@
--- SneakyPaws 鬼祟肉球 Cloudflare D1 (SQLite) Schema
--- 100% 免費架構：只使用 Cloudflare Workers + D1，無需 Durable Objects
-
-CREATE TABLE IF NOT EXISTS players (
-  academy_id TEXT PRIMARY KEY,
-  nickname TEXT NOT NULL,
-  coins INTEGER NOT NULL DEFAULT 100,
-  credits INTEGER NOT NULL DEFAULT 0,
-  last_active_at INTEGER NOT NULL,
-  park_phrase TEXT DEFAULT '',
-  park_phrase_at INTEGER DEFAULT 0,
-  created_at INTEGER NOT NULL,
-  invited_by TEXT DEFAULT NULL,
-  invite_count INTEGER NOT NULL DEFAULT 0,
-  invite_title TEXT DEFAULT NULL,
-  login_streak INTEGER NOT NULL DEFAULT 0,
-  last_checkin_date TEXT NOT NULL DEFAULT '',
-  last_parcel_date TEXT NOT NULL DEFAULT ''
-);
-
-CREATE TABLE IF NOT EXISTS cats (
-  academy_id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  breed TEXT NOT NULL,
-  variant TEXT NOT NULL DEFAULT 'default',
-  born_at INTEGER NOT NULL,
-  stage TEXT NOT NULL DEFAULT 'egg',
-  adult_form TEXT NOT NULL DEFAULT 'elegant',
-  hunger REAL NOT NULL DEFAULT 80,
-  mood REAL NOT NULL DEFAULT 85,
-  hygiene REAL NOT NULL DEFAULT 90,
-  weight REAL NOT NULL DEFAULT 3.2,
-  poop_count INTEGER NOT NULL DEFAULT 0,
-  is_sick INTEGER NOT NULL DEFAULT 0,
-  churu_used_today INTEGER NOT NULL DEFAULT 0,
-  churu_date TEXT NOT NULL,
-  last_poop_at INTEGER NOT NULL,
-  last_settled_at INTEGER NOT NULL,
-  equipped_item TEXT DEFAULT NULL,
-  equipped_furniture TEXT NOT NULL DEFAULT '[]',
-  active_effect TEXT DEFAULT NULL,
-  effect_expires_at INTEGER NOT NULL DEFAULT 0,
-  mbti TEXT NOT NULL DEFAULT 'INTJ',
-  photo_album TEXT NOT NULL DEFAULT '[]',
-  FOREIGN KEY (academy_id) REFERENCES players(academy_id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS inventory (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  academy_id TEXT NOT NULL,
-  item_id TEXT NOT NULL,
-  quantity INTEGER NOT NULL DEFAULT 1,
-  UNIQUE(academy_id, item_id),
-  FOREIGN KEY (academy_id) REFERENCES players(academy_id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS daily_homeworks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  academy_id TEXT NOT NULL,
-  hk_date TEXT NOT NULL,
-  slot INTEGER NOT NULL,
-  template_id TEXT NOT NULL,
-  title TEXT NOT NULL,
-  category TEXT NOT NULL,
-  duration_sec INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'available',
-  equipped_item TEXT DEFAULT NULL,
-  started_at INTEGER DEFAULT NULL,
-  ends_at INTEGER DEFAULT NULL,
-  diary_text TEXT DEFAULT NULL,
-  reward_coins INTEGER NOT NULL DEFAULT 0,
-  reward_credits INTEGER NOT NULL DEFAULT 0,
-  reward_item TEXT DEFAULT NULL,
-  UNIQUE(academy_id, hk_date, slot),
-  FOREIGN KEY (academy_id) REFERENCES players(academy_id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS room_events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  host_id TEXT NOT NULL,
-  visitor_id TEXT NOT NULL,
-  visitor_nickname TEXT NOT NULL,
-  visitor_breed TEXT NOT NULL,
-  visitor_cat_name TEXT NOT NULL,
-  event_type TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',
-  created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  resolved_at INTEGER DEFAULT NULL,
-  message TEXT NOT NULL DEFAULT ''
-);
-
-CREATE TABLE IF NOT EXISTS guestbook (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  host_id TEXT NOT NULL,
-  visitor_id TEXT NOT NULL,
-  visitor_nickname TEXT NOT NULL,
-  visitor_breed TEXT NOT NULL,
-  action_type TEXT NOT NULL,
-  message TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS park_duels (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  challenger_id TEXT NOT NULL,
-  challenger_nickname TEXT NOT NULL,
-  challenger_breed TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'waiting',
-  signal_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  winner_id TEXT DEFAULT NULL,
-  winner_nickname TEXT DEFAULT NULL,
-  winner_reaction_ms INTEGER DEFAULT NULL,
-  created_at INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_players_last_active ON players(last_active_at);
-CREATE INDEX IF NOT EXISTS idx_room_events_host_status ON room_events(host_id, status, created_at);
-CREATE INDEX IF NOT EXISTS idx_guestbook_host_created ON guestbook(host_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_park_duels_status ON park_duels(status, expires_at);
-
-CREATE TABLE IF NOT EXISTS playdates (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  host_id TEXT NOT NULL,
-  guest_id TEXT NOT NULL,
-  guest_nickname TEXT NOT NULL,
-  guest_cat_name TEXT NOT NULL,
-  guest_breed TEXT NOT NULL,
-  guest_variant TEXT NOT NULL DEFAULT 'default',
-  guest_stage TEXT NOT NULL DEFAULT 'adult',
-  guest_adult_form TEXT NOT NULL DEFAULT 'elegant',
-  guest_equipped_item TEXT DEFAULT NULL,
-  started_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS gift_boxes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  sender_id TEXT NOT NULL,
-  sender_nickname TEXT NOT NULL,
-  recipient_id TEXT NOT NULL,
-  item_type TEXT NOT NULL,
-  item_code TEXT NOT NULL,
-  message TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'unopened',
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS expeditions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  academy_id TEXT NOT NULL,
-  map_id TEXT NOT NULL,
-  partner_id TEXT DEFAULT NULL,
-  partner_name TEXT DEFAULT NULL,
-  status TEXT NOT NULL DEFAULT 'in_progress',
-  started_at INTEGER NOT NULL,
-  ends_at INTEGER NOT NULL,
-  loot_json TEXT DEFAULT NULL,
-  log_text TEXT DEFAULT NULL
-);
-
-CREATE TABLE IF NOT EXISTS inventory_materials (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  academy_id TEXT NOT NULL,
-  material_code TEXT NOT NULL,
-  quantity INTEGER NOT NULL DEFAULT 1,
-  UNIQUE(academy_id, material_code)
-);
-
-CREATE TABLE IF NOT EXISTS flea_market (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  seller_room_id TEXT NOT NULL,
-  seller_nickname TEXT NOT NULL,
-  item_type TEXT NOT NULL,
-  item_code TEXT NOT NULL,
-  price INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'listed',
-  buyer_room_id TEXT DEFAULT NULL,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS gangs (
-  gang_code TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  leader_id TEXT NOT NULL,
-  total_credits INTEGER NOT NULL DEFAULT 0,
-  base_coins INTEGER NOT NULL DEFAULT 0,
-  unlocked_bg TEXT NOT NULL DEFAULT 'alley_base',
-  weekly_title TEXT NOT NULL DEFAULT '街坊新丁',
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS gang_members (
-  gang_code TEXT NOT NULL,
-  academy_id TEXT PRIMARY KEY,
-  nickname TEXT NOT NULL,
-  contributed_coins INTEGER NOT NULL DEFAULT 0,
-  contributed_credits INTEGER NOT NULL DEFAULT 0,
-  joined_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS meowgram_posts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  academy_id TEXT NOT NULL,
-  nickname TEXT NOT NULL,
-  cat_name TEXT NOT NULL,
-  breed TEXT NOT NULL,
-  mbti TEXT NOT NULL,
-  hk_date TEXT NOT NULL,
-  content TEXT NOT NULL,
-  likes_count INTEGER NOT NULL DEFAULT 0,
-  comments_json TEXT NOT NULL DEFAULT '[]',
-  created_at INTEGER NOT NULL,
-  UNIQUE(academy_id, hk_date)
-);
-
-CREATE INDEX IF NOT EXISTS idx_playdates_host_exp ON playdates(host_id, expires_at);
-CREATE INDEX IF NOT EXISTS idx_gift_boxes_recip ON gift_boxes(recipient_id, status);
-CREATE INDEX IF NOT EXISTS idx_expeditions_acad ON expeditions(academy_id, status);
-CREATE INDEX IF NOT EXISTS idx_flea_market_status ON flea_market(status, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_meowgram_created ON meowgram_posts(created_at DESC);
-
-CREATE TABLE IF NOT EXISTS help_boosts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  target_type TEXT NOT NULL,
-  target_id INTEGER NOT NULL,
-  helper_id TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  UNIQUE(target_type, target_id, helper_id)
-);
+-- SneakyPaws 鬼祟肉球 Cloudflare D1 (SQLite) Schema v4
+-- 100% 免費架構：只使用 Cloudflare Workers + D1
 
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
@@ -236,3 +7,149 @@ CREATE TABLE IF NOT EXISTS app_settings (
 );
 
 INSERT OR IGNORE INTO app_settings (key, value) VALUES ('is_locked', 'false');
+
+-- 1. users 表：帳號、跨裝置同步密碼與版本鎖、貨幣與商業特權
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  nickname TEXT NOT NULL DEFAULT '新手貓奴',
+  apple_sub TEXT UNIQUE,
+  invite_code TEXT NOT NULL UNIQUE,
+  coins INTEGER NOT NULL DEFAULT 500,
+  fish INTEGER NOT NULL DEFAULT 50,
+  gems INTEGER NOT NULL DEFAULT 30,
+  gacha_tickets INTEGER NOT NULL DEFAULT 2,
+  sport_tickets INTEGER NOT NULL DEFAULT 0,
+  furniture_shards INTEGER NOT NULL DEFAULT 0,
+  glow_frame INTEGER NOT NULL DEFAULT 0,
+  no_ads INTEGER NOT NULL DEFAULT 0,
+  monthly_card_until INTEGER NOT NULL DEFAULT 0,
+  monthly_card_last_claim TEXT NOT NULL DEFAULT '',
+  free_ad_gacha_date TEXT NOT NULL DEFAULT '',
+  last_offline_claim INTEGER NOT NULL,
+  daily_like_date TEXT NOT NULL DEFAULT '',
+  sync_pin TEXT DEFAULT NULL,
+  sync_version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+
+-- 2. cats 表：2D 動畫貓咪狀態、健康值與計步運動統計
+CREATE TABLE IF NOT EXISTS cats (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  breed TEXT NOT NULL,
+  hunger INTEGER NOT NULL DEFAULT 80,
+  mood INTEGER NOT NULL DEFAULT 85,
+  health INTEGER NOT NULL DEFAULT 80,
+  daily_steps INTEGER NOT NULL DEFAULT 0,
+  total_steps INTEGER NOT NULL DEFAULT 0,
+  last_step_date TEXT NOT NULL DEFAULT '',
+  accessory_id TEXT DEFAULT NULL,
+  owned_accessories_json TEXT NOT NULL DEFAULT '["red_collar"]',
+  status TEXT NOT NULL DEFAULT 'idle',
+  interacting_furniture_code TEXT DEFAULT NULL,
+  outing_ends_at INTEGER DEFAULT NULL,
+  outing_area TEXT DEFAULT NULL,
+  last_decay_at INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 3. inventory_furniture 表：盲盒家具與多圖層擺放座標
+CREATE TABLE IF NOT EXISTS inventory_furniture (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  item_code TEXT NOT NULL,
+  theme_category TEXT NOT NULL,
+  rarity TEXT NOT NULL,
+  is_placed INTEGER NOT NULL DEFAULT 0,
+  pos_x REAL NOT NULL DEFAULT 50,
+  pos_y REAL NOT NULL DEFAULT 68,
+  layer_z INTEGER NOT NULL DEFAULT 2,
+  income_bonus INTEGER NOT NULL DEFAULT 3,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(user_id, item_code),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 4. transactions_log 表：防重複領獎憑證唯一帳本（IAP / AdMob SSV / 步數里程碑）
+CREATE TABLE IF NOT EXISTS transactions_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  tx_id TEXT NOT NULL UNIQUE,
+  tx_type TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  reward_payload TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 5. stray_cats_dex 表：家具共鳴引出之稀有流浪貓圖鑑與信物
+CREATE TABLE IF NOT EXISTS stray_cats_dex (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  stray_code TEXT NOT NULL,
+  visit_count INTEGER NOT NULL DEFAULT 1,
+  memento_unlocked INTEGER NOT NULL DEFAULT 0,
+  last_visited_at INTEGER NOT NULL,
+  UNIQUE(user_id, stray_code),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 6. comic_diaries 表：自動生成 2D 漫畫日記與貼紙裝飾
+CREATE TABLE IF NOT EXISTS comic_diaries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  template_code TEXT NOT NULL,
+  furniture_code TEXT DEFAULT NULL,
+  caption_zh TEXT NOT NULL,
+  stickers_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 7. contest_entries 表：每週主題裝修選美投稿快照
+CREATE TABLE IF NOT EXISTS contest_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  week_key TEXT NOT NULL,
+  theme_code TEXT NOT NULL,
+  room_snapshot_json TEXT NOT NULL,
+  votes_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE(user_id, week_key),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 8. contest_votes 表：每週選美二選一投票防刷票紀錄
+CREATE TABLE IF NOT EXISTS contest_votes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  voter_id TEXT NOT NULL,
+  week_key TEXT NOT NULL,
+  matchup_key TEXT NOT NULL,
+  entry_id INTEGER NOT NULL,
+  hk_date TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(voter_id, week_key, matchup_key),
+  FOREIGN KEY (voter_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 9. shared_nests 表：情侶／閨蜜雙人合養小窩
+CREATE TABLE IF NOT EXISTS shared_nests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pair_code TEXT NOT NULL UNIQUE,
+  user_a_id TEXT NOT NULL,
+  user_b_id TEXT DEFAULT NULL,
+  intimacy_points INTEGER NOT NULL DEFAULT 0,
+  room_layout_json TEXT NOT NULL DEFAULT '[]',
+  last_care_date_a TEXT NOT NULL DEFAULT '',
+  last_care_date_b TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_invite ON users(invite_code);
+CREATE INDEX IF NOT EXISTS idx_furniture_user_placed ON inventory_furniture(user_id, is_placed);
+CREATE INDEX IF NOT EXISTS idx_tx_user ON transactions_log(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_diaries_user ON comic_diaries(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_contest_week_votes ON contest_entries(week_key, votes_count DESC);
+CREATE INDEX IF NOT EXISTS idx_contest_votes_daily ON contest_votes(voter_id, hk_date);
+CREATE INDEX IF NOT EXISTS idx_shared_nests_users ON shared_nests(user_a_id, user_b_id);

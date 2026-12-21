@@ -7,5 +7,11 @@ worker/.dev.vars
 web/.next/
 web/out/
 worker/.wrangler/
+web/android/.gradle/
+web/android/build/
+web/android/app/build/
+web/android/local.properties
+web/android/.idea/
+web/android/*.iml
 .DS_Store
 *.log

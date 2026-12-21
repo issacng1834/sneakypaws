@@ -1,257 +1,154 @@
-export type BreedId =
-  | 'british_shorthair'
-  | 'ragdoll'
-  | 'orange_tabby'
-  | 'sphynx'
-  | 'munchkin'
-  | 'hk_stray';
+export type CatBreed = 'british_shorthair' | 'ragdoll' | 'calico' | 'orange_tabby' | 'tuxedo';
+export type CatStatus = 'idle' | 'sleeping' | 'outing' | 'interacting';
+export type Rarity = 'N' | 'R' | 'SR' | 'SSR';
+export type ThemeCategory = 'cozy_wood' | 'sakura_washitsu' | 'hk_cafe' | 'midnight_diner' | 'sport_gym' | 'couple_limited';
 
-export type CatStage = 'egg' | 'kitten' | 'teen' | 'adult';
-export type AdultForm = 'elegant' | 'king' | 'pancake';
-export type CatExpression = 'breathing' | 'happy' | 'hungry' | 'sleeping';
-
-export interface Player {
-  academy_id: string;
+export interface UserState {
+  id: string;
   nickname: string;
+  apple_sub: string | null;
+  invite_code: string;
   coins: number;
-  credits: number;
-  last_active_at: number;
-  park_phrase: string;
-  park_phrase_at: number;
+  fish: number;
+  gems: number;
+  gacha_tickets: number;
+  sport_tickets: number;
+  furniture_shards: number;
+  glow_frame: number;
+  no_ads: number;
+  monthly_card_until: number;
+  monthly_card_last_claim: string;
+  free_ad_gacha_date: string;
+  last_offline_claim: number;
+  daily_like_date: string;
+  has_sync_pin: boolean;
+  sync_version: number;
   created_at: number;
-  invited_by?: string | null;
-  invite_count?: number;
-  invite_title?: string | null;
-  login_streak?: number;
-  last_checkin_date?: string;
-  last_parcel_date?: string;
 }
 
-export interface PhotoEntry {
-  id: number;
-  caption: string;
-  breed: BreedId;
-  stage: CatStage;
-  createdAt: number;
-}
-
-export interface Cat {
-  academy_id: string;
+export interface CatState {
+  id: string;
+  user_id: string;
   name: string;
-  breed: BreedId;
-  variant: string;
-  born_at: number;
-  stage: CatStage;
-  adult_form: AdultForm;
+  breed: CatBreed;
   hunger: number;
   mood: number;
-  hygiene: number;
-  weight: number;
-  poop_count: number;
-  is_sick: number;
-  churu_used_today: number;
-  churu_date: string;
-  last_poop_at: number;
-  last_settled_at: number;
-  equipped_item: string | null;
-  equipped_furniture?: string;
-  active_effect?: string | null;
-  effect_expires_at?: number;
-  mbti?: string;
-  photo_album?: string;
+  health: number;
+  daily_steps: number;
+  total_steps: number;
+  last_step_date: string;
+  accessory_id: string | null;
+  owned_accessories_json: string;
+  status: CatStatus;
+  interacting_furniture_code: string | null;
+  outing_ends_at: number | null;
+  outing_area: string | null;
+  last_decay_at: number;
 }
 
-export interface InventoryItem {
-  id?: number;
-  academy_id: string;
-  item_id: string;
+export interface FurnitureItem {
+  id: number;
+  user_id: string;
+  item_code: string;
+  theme_category: ThemeCategory;
+  rarity: Rarity;
+  is_placed: number;
+  pos_x: number;
+  pos_y: number;
+  layer_z: number;
+  income_bonus: number;
   quantity: number;
 }
 
-export interface MaterialItem {
-  id?: number;
-  academy_id: string;
-  material_code: string;
-  quantity: number;
+export interface StrayDexEntry {
+  id: number;
+  user_id: string;
+  stray_code: string;
+  visit_count: number;
+  memento_unlocked: number;
+  last_visited_at: number;
 }
 
-export interface DailyHomework {
-  id: number;
-  academy_id: string;
-  hk_date: string;
-  slot: number;
-  template_id: string;
-  title: string;
-  category: string;
-  duration_sec: number;
-  status: 'available' | 'in_progress' | 'completed' | 'claimed';
-  equipped_item: string | null;
-  started_at: number | null;
-  ends_at: number | null;
-  diary_text: string | null;
-  reward_coins: number;
-  reward_credits: number;
-  reward_item: string | null;
+export interface ActiveStrayVisitor {
+  stray_code: string;
+  nameZh: string;
+  titleZh: string;
+  mementoNameZh: string;
+  mementoUnlocked: boolean;
 }
 
-export interface RoomEvent {
-  id: number;
-  host_id: string;
-  visitor_id: string;
-  visitor_nickname: string;
-  visitor_breed: BreedId;
-  visitor_cat_name: string;
-  event_type: 'steal_churu' | 'help_scoop' | 'thank_heart' | 'prank_cucumber' | 'prank_catnip';
-  status: 'pending' | 'caught' | 'succeeded' | 'acknowledged';
-  created_at: number;
-  expires_at: number;
-  resolved_at: number | null;
-  message: string;
+export interface DiarySticker {
+  id: string;
+  emoji: string;
+  x: number;
+  y: number;
 }
 
-export interface GuestbookEntry {
+export interface ComicDiary {
   id: number;
-  host_id: string;
-  visitor_id: string;
-  visitor_nickname: string;
-  visitor_breed: BreedId;
-  action_type: string;
-  message: string;
+  user_id: string;
+  template_code: string;
+  furniture_code: string | null;
+  caption_zh: string;
+  stickers_json: string;
   created_at: number;
 }
 
-export interface Playdate {
+export interface SharedNest {
   id: number;
-  host_id: string;
-  guest_id: string;
-  guest_nickname: string;
-  guest_cat_name: string;
-  guest_breed: BreedId;
-  guest_variant: string;
-  guest_stage: CatStage;
-  guest_adult_form: AdultForm;
-  guest_equipped_item: string | null;
-  started_at: number;
-  expires_at: number;
+  pair_code: string;
+  user_a_id: string;
+  user_b_id: string | null;
+  intimacy_points: number;
+  room_layout_json: string;
+  last_care_date_a: string;
+  last_care_date_b: string;
+  updated_at: number;
+  partner: {
+    user_id: string;
+    nickname: string;
+    invite_code: string;
+    cat: {
+      name: string;
+      breed: CatBreed;
+      accessory_id: string | null;
+      status: string;
+    } | null;
+  } | null;
 }
 
-export interface GiftBox {
+export interface ContestEntry {
   id: number;
-  sender_id: string;
-  sender_nickname: string;
-  recipient_id: string;
-  item_type: 'inventory' | 'material';
-  item_code: string;
-  message: string;
-  status: 'unopened' | 'opened';
-  created_at: number;
-}
-
-export interface Expedition {
-  id: number;
-  academy_id: string;
-  map_id: string;
-  partner_id: string | null;
-  partner_name: string | null;
-  status: 'in_progress' | 'completed' | 'claimed';
-  started_at: number;
-  ends_at: number;
-  loot_json: string | null;
-  log_text: string | null;
-}
-
-export interface FleaListing {
-  id: number;
-  seller_room_id: string;
-  seller_nickname: string;
-  item_type: 'inventory' | 'material';
-  item_code: string;
-  price: number;
-  status: string;
-  created_at: number;
-}
-
-export interface Gang {
-  gang_code: string;
-  name: string;
-  leader_id: string;
-  total_credits: number;
-  base_coins: number;
-  unlocked_bg: string;
-  weekly_title: string;
-  created_at: number;
-}
-
-export interface GangMember {
-  gang_code: string;
-  academy_id: string;
-  nickname: string;
-  contributed_coins: number;
-  contributed_credits: number;
-  joined_at: number;
-}
-
-export interface MeowgramPost {
-  id: number;
-  academy_id: string;
-  nickname: string;
-  cat_name: string;
-  breed: BreedId;
-  mbti: string;
-  hk_date: string;
-  content: string;
-  likes_count: number;
-  comments_json: string;
-  created_at: number;
-}
-
-export interface ParkCat {
-  academy_id: string;
-  nickname: string;
-  park_phrase: string;
-  park_phrase_at: number;
-  last_active_at: number;
-  cat_name: string;
-  breed: BreedId;
-  variant: string;
-  stage: CatStage;
-  adult_form: AdultForm;
-  equipped_item: string | null;
-  active_effect?: string | null;
-}
-
-export interface ParkDuel {
-  id: number;
-  challenger_id: string;
-  challenger_nickname: string;
-  challenger_breed: BreedId;
-  status: 'waiting' | 'finished';
-  signal_at: number;
-  expires_at: number;
-  winner_id: string | null;
-  winner_nickname: string | null;
-  winner_reaction_ms: number | null;
+  user_id: string;
+  week_key: string;
+  theme_code: string;
+  room_snapshot_json: string;
+  votes_count: number;
   created_at: number;
 }
 
 export interface GameStatePayload {
   serverTime: number;
-  player: Player;
-  cat: Cat | null;
-  inventory: InventoryItem[];
-  materials?: MaterialItem[];
-  homeworks: DailyHomework[];
-  pendingEvents?: RoomEvent[];
-  recentEvents?: RoomEvent[];
-  guestbook?: GuestbookEntry[];
-  activePlaydate?: Playdate | null;
-  unopenedGifts?: GiftBox[];
-  activeExpedition?: Expedition | null;
-  showOfflineNewspaper?: boolean;
-}
-
-export interface NewspaperHeadline {
-  tag: string;
-  text: string;
-  targetId?: string;
+  hkDate: string;
+  user: UserState;
+  cat: CatState | null;
+  furniture: FurnitureItem[];
+  strayDex: StrayDexEntry[];
+  activeStrayVisitor: ActiveStrayVisitor | null;
+  diaries: ComicDiary[];
+  sharedNest: SharedNest | null;
+  pendingOffline: {
+    minutes: number;
+    coins: number;
+    fish: number;
+    furnitureBonusPct: number;
+    vitalityAura: boolean;
+  };
+  contestInfo: {
+    weekKey: string;
+    theme: { code: string; nameZh: string; descZh: string };
+    hasSubmitted: boolean;
+    myVotes: number;
+    dailyVotesCount: number;
+  };
 }

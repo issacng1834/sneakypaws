@@ -1,5 +1,5 @@
-import { MeowAcademyApp } from '@/components/MeowAcademyApp';
+import { SneakyPawsApp } from '@/components/SneakyPawsApp';
 
 export default function HomePage() {
-  return <MeowAcademyApp />;
+  return <SneakyPawsApp />;
 }

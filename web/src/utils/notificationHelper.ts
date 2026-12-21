@@ -1,20 +1,13 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import type { Cat, DailyHomework } from '@/lib/types';
+import type { CatState } from '@/lib/types';
 
 const NOTIF_ENABLED_KEY = 'sneakypaws_notif_enabled';
 const QUIET_HOURS_KEY = 'sneakypaws_quiet_hours';
 
-// 固定通知 ID，覆蓋舊排程以避免重複轟炸
 const NOTIF_ID_HUNGER = 101;
-const NOTIF_ID_POOP = 102;
-const NOTIF_ID_HOMEWORK = 103;
+const NOTIF_ID_OUTING = 102;
 const NOTIF_ID_TEST = 999;
-
-export type ActiveHomeworkInput =
-  | (DailyHomework & { completes_at?: number | null })
-  | null
-  | undefined;
 
 export function isNativeNotificationSupported(): boolean {
   if (typeof window === 'undefined') return false;
@@ -79,29 +72,19 @@ export async function cancelAllPetNotifications(): Promise<void> {
   if (!isNativeNotificationSupported()) return;
   try {
     await LocalNotifications.cancel({
-      notifications: [
-        { id: NOTIF_ID_HUNGER },
-        { id: NOTIF_ID_POOP },
-        { id: NOTIF_ID_HOMEWORK },
-      ],
+      notifications: [{ id: NOTIF_ID_HUNGER }, { id: NOTIF_ID_OUTING }],
     });
   } catch {
-    // 網頁版或無權限時安全略過
+    // 網頁版安全略過
   }
 }
 
-/**
- * 統一更新三條貓咪護理本地通知（肚餓 101、便便 102、功課完成 103）。
- * 網頁版安全略過，絕不拋出錯誤。
- */
 export async function syncPetNotifications(
-  petData: Cat | null,
-  activeHomework: ActiveHomeworkInput,
+  cat: CatState | null,
   serverTimeMs?: number
 ): Promise<void> {
   if (!isNativeNotificationSupported()) return;
-
-  if (!isNotificationsEnabled() || !petData) {
+  if (!isNotificationsEnabled() || !cat) {
     await cancelAllPetNotifications();
     return;
   }
@@ -109,7 +92,6 @@ export async function syncPetNotifications(
   const now = Date.now();
   const refNow = serverTimeMs ?? now;
   const quietEnabled = isQuietHoursEnabled();
-
   const toSchedule: Array<{
     id: number;
     title: string;
@@ -118,120 +100,63 @@ export async function syncPetNotifications(
   }> = [];
   const toCancel: number[] = [];
 
-  // ID 101：肚餓提醒（後端每小時扣減 6.0；蛋期不扣減）
-  if (petData.stage === 'egg') {
-    toCancel.push(NOTIF_ID_HUNGER);
+  // 1. 肚餓提醒
+  let hungerDate: Date;
+  if (cat.hunger <= 25) {
+    hungerDate = new Date(now + 10 * 60_000);
   } else {
-    let targetDate: Date;
-    if (petData.hunger <= 20) {
-      targetDate = new Date(now + 5 * 60_000);
-    } else {
-      const hoursUntil20 = (petData.hunger - 20) / 6.0;
-      const msUntil20 = Math.max(60_000, Math.round(hoursUntil20 * 3_600_000));
-      targetDate = new Date(now + msUntil20);
-    }
-    if (quietEnabled) {
-      targetDate = applyQuietHours(targetDate, 0);
-    }
-    toSchedule.push({
-      id: NOTIF_ID_HUNGER,
-      title: '主子個碗見底啦喵！🥣',
-      body: `${petData.name} 肚餓到扁嘴啦，快啲返嚟開罐罐或餵肉泥！`,
-      schedule: { at: targetDate, allowWhileIdle: true },
-    });
+    const hoursUntil25 = (cat.hunger - 25) / 3.5;
+    hungerDate = new Date(now + Math.max(60_000, Math.round(hoursUntil25 * 3_600_000)));
   }
+  if (quietEnabled) hungerDate = applyQuietHours(hungerDate, 0);
+  toSchedule.push({
+    id: NOTIF_ID_HUNGER,
+    title: '主子個碗見底啦喵！🥣',
+    body: `${cat.name} 肚餓啦，快啲返嚟開吞拿魚罐罐俾佢！`,
+    schedule: { at: hungerDate, allowWhileIdle: true },
+  });
 
-  // ID 102：便便提醒（後端每 3 小時產生 1 次；蛋期不產生）
-  if (petData.stage === 'egg') {
-    toCancel.push(NOTIF_ID_POOP);
-  } else {
-    let targetDate: Date;
-    if (petData.poop_count > 0) {
-      targetDate = new Date(now + 10 * 60_000);
-    } else {
-      const nextPoopAt = petData.last_poop_at + 3 * 3_600_000;
-      const deltaMs = Math.max(60_000, nextPoopAt - refNow);
-      targetDate = new Date(now + deltaMs);
-    }
-    if (quietEnabled) {
-      targetDate = applyQuietHours(targetDate, 1);
-    }
+  // 2. 外出尋寶返屋企提醒
+  if (cat.status === 'outing' && cat.outing_ends_at && cat.outing_ends_at > refNow) {
+    const deltaMs = Math.max(5_000, cat.outing_ends_at - refNow);
+    let outingDate = new Date(now + deltaMs);
+    if (quietEnabled) outingDate = applyQuietHours(outingDate, 2);
     toSchedule.push({
-      id: NOTIF_ID_POOP,
-      title: '貓砂盆滿啦鏟屎官！💩',
-      body: `${petData.name} 屙咗便便，快啲返嚟鏟屎，唔係好快會嫌污糟生病㗎！`,
-      schedule: { at: targetDate, allowWhileIdle: true },
-    });
-  }
-
-  // ID 103：做完功課返屋企提醒
-  const finishAt = activeHomework?.completes_at ?? activeHomework?.ends_at ?? null;
-  if (
-    activeHomework &&
-    activeHomework.status === 'in_progress' &&
-    finishAt !== null &&
-    finishAt > refNow
-  ) {
-    const deltaMs = Math.max(5_000, finishAt - refNow);
-    let targetDate = new Date(now + deltaMs);
-    if (quietEnabled) {
-      targetDate = applyQuietHours(targetDate, 2);
-    }
-    toSchedule.push({
-      id: NOTIF_ID_HOMEWORK,
-      title: '做完功課返到屋企啦！🎒',
-      body: `${petData.name} 做完【${activeHomework.title}】返到屋企啦，快啲返嚟睇搞笑功課日記同拎金幣！`,
-      schedule: { at: targetDate, allowWhileIdle: true },
+      id: NOTIF_ID_OUTING,
+      title: '主子尋寶返到屋企啦！🎒',
+      body: `${cat.name} 帶住金幣、家具碎片同新漫畫日記返嚟啦！`,
+      schedule: { at: outingDate, allowWhileIdle: true },
     });
   } else {
-    toCancel.push(NOTIF_ID_HOMEWORK);
+    toCancel.push(NOTIF_ID_OUTING);
   }
 
   try {
     const cancelIds = [...toCancel, ...toSchedule.map((n) => n.id)];
     if (cancelIds.length > 0) {
-      await LocalNotifications.cancel({
-        notifications: cancelIds.map((id) => ({ id })),
-      });
+      await LocalNotifications.cancel({ notifications: cancelIds.map((id) => ({ id })) });
     }
     if (toSchedule.length > 0) {
       await LocalNotifications.schedule({ notifications: toSchedule });
     }
   } catch {
-    // 網頁版或權限未授予時安全降級
+    // 安全略過
   }
 }
 
-/**
- * 測試 5 秒後彈出通知：直接以當前時間 + 5 秒排程，完全繞過夜間勿擾檢查。
- */
-export async function scheduleTestNotification(): Promise<{
-  ok: boolean;
-  mode: 'native' | 'web';
-  message: string;
-}> {
+export async function scheduleTestNotification(): Promise<{ ok: boolean; message: string }> {
   if (!isNativeNotificationSupported()) {
     return {
       ok: true,
-      mode: 'web',
       message: '🌐 目前為網頁版環境，已安全略過原生推送（打包 APK 後將準時 5 秒後彈出）',
     };
   }
-
   try {
     const perm = await LocalNotifications.requestPermissions();
     if (perm.display !== 'granted') {
-      return {
-        ok: false,
-        mode: 'native',
-        message: '🔕 未取得手機通知權限，請到系統設定允許 SneakyPaws 發送通知',
-      };
+      return { ok: false, message: '🔕 未取得手機通知權限，請到系統設定允許通知' };
     }
-
-    await LocalNotifications.cancel({
-      notifications: [{ id: NOTIF_ID_TEST }],
-    });
-
+    await LocalNotifications.cancel({ notifications: [{ id: NOTIF_ID_TEST }] });
     await LocalNotifications.schedule({
       notifications: [
         {
@@ -242,17 +167,8 @@ export async function scheduleTestNotification(): Promise<{
         },
       ],
     });
-
-    return {
-      ok: true,
-      mode: 'native',
-      message: '⏱️ 已排程測試通知！請於 5 秒內鎖屏或切換到桌面查看橫幅',
-    };
+    return { ok: true, message: '⏱️ 已排程測試通知！請於 5 秒內鎖屏或切換到桌面查看橫幅' };
   } catch {
-    return {
-      ok: false,
-      mode: 'native',
-      message: '⚠️ 排程測試通知失敗，請檢查手機通知權限設定',
-    };
+    return { ok: false, message: '⚠️ 排程測試通知失敗' };
   }
 }
